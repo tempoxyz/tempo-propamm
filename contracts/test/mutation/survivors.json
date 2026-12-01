@@ -1,0 +1,90 @@
+{
+  "contracts": [
+    "HotWord",
+    "LadderMath",
+    "PushPriceOracle",
+    "ShapeWord"
+  ],
+  "survivors": [
+    {
+      "contract": "LadderMath",
+      "id": "factor(struct LadderMath.Curve, uint256): >= -> >: offset >= FACTOR_ONE",
+      "reason": "At equality the fallback subtracts two equal values and returns the same zero bid factor."
+    },
+    {
+      "contract": "LadderMath",
+      "id": "fill(struct LadderMath.Curve, uint256, uint256, bool, uint256, uint256): < -> <=: available < remaining",
+      "reason": "Both choices use the same size when the remaining target equals the available depth."
+    },
+    {
+      "contract": "LadderMath",
+      "id": "fill(struct LadderMath.Curve, uint256, uint256, bool, uint256, uint256): < -> <=: i < ShapeWord . MAX_LEVELS",
+      "reason": "The extra iteration decodes the reserved bits of a canonical shape as zero size and stops without filling."
+    },
+    {
+      "contract": "LadderMath",
+      "id": "fill(struct LadderMath.Curve, uint256, uint256, bool, uint256, uint256): > -> >=: value > remaining",
+      "reason": "At equality both branches take the entire level and stop with no quote remainder."
+    },
+    {
+      "contract": "PushPriceOracle",
+      "id": "_push(uint256, uint256, address): > -> >=: sourceUpdatedAt > block . timestamp",
+      "reason": "The focused suite exercises past and future observations and omits the exact block timestamp."
+    },
+    {
+      "contract": "PushPriceOracle",
+      "id": "_push(uint256, uint256, address): delete guard: if ( newPrice == 0 ) revert InvalidPrice ( )",
+      "reason": "The focused suite pushes only nonzero prices and has no zero-price rejection case."
+    },
+    {
+      "contract": "PushPriceOracle",
+      "id": "acceptOwnership(): delete guard: if ( msg . sender != pendingOwner ) revert NotPendingOwner ( )",
+      "reason": "The focused suite accepts ownership through the pending owner and omits attempts from other callers."
+    },
+    {
+      "contract": "PushPriceOracle",
+      "id": "constructor(uint8, address, address, uint256, uint256): > -> >=: decimals_ > 18",
+      "reason": "The focused suite uses eight decimals and omits the valid upper boundary of eighteen."
+    },
+    {
+      "contract": "PushPriceOracle",
+      "id": "constructor(uint8, address, address, uint256, uint256): || -> &&: decimals_ == 0 || decimals_ > 18",
+      "reason": "The focused suite constructs the oracle with eight decimals and omits invalid decimal values."
+    },
+    {
+      "contract": "PushPriceOracle",
+      "id": "constructor(uint8, address, address, uint256, uint256): || -> &&: owner_ == address ( 0 ) || reporter_ == address ( 0 )",
+      "reason": "The focused suite always supplies nonzero owner and reporter addresses at construction."
+    },
+    {
+      "contract": "PushPriceOracle",
+      "id": "constructor(uint8, address, address, uint256, uint256): delete guard: if ( decimals_ == 0 || decimals_ > 18 ) revert InvalidDecimals ( )",
+      "reason": "The focused suite constructs the oracle with eight decimals and omits invalid decimal values."
+    },
+    {
+      "contract": "PushPriceOracle",
+      "id": "constructor(uint8, address, address, uint256, uint256): delete guard: if ( owner_ == address ( 0 ) || reporter_ == address ( 0 ) ) revert InvalidAddress ( )",
+      "reason": "The focused suite always supplies nonzero owner and reporter addresses at construction."
+    },
+    {
+      "contract": "PushPriceOracle",
+      "id": "onlyOwner(): delete guard: if ( msg . sender != owner ) revert NotOwner ( )",
+      "reason": "The focused suite exercises owner-only operations only through the current owner."
+    },
+    {
+      "contract": "PushPriceOracle",
+      "id": "setReporter(address): delete guard: if ( newReporter == address ( 0 ) ) revert InvalidAddress ( )",
+      "reason": "The focused suite rotates to a nonzero reporter and omits zero-address rejection."
+    },
+    {
+      "contract": "PushPriceOracle",
+      "id": "transferOwnership(address): delete guard: if ( newOwner == address ( 0 ) ) revert InvalidAddress ( )",
+      "reason": "The focused suite transfers ownership to a nonzero address and omits zero-address rejection."
+    },
+    {
+      "contract": "ShapeWord",
+      "id": "checkSide(uint256, uint256): < -> <=: i < MAX_LEVELS",
+      "reason": "The extra iteration reads only reserved bits already required to be zero. Appending this empty level leaves the validation result unchanged."
+    }
+  ]
+}

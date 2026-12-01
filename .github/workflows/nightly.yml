@@ -1,0 +1,235 @@
+name: Nightly
+
+on:
+  schedule:
+    - cron: '17 4 * * *'
+  workflow_dispatch:
+    inputs:
+      contracts:
+        description: 'JSON array of mutation targets. Leave empty to run all seeded targets.'
+        type: string
+        default: ''
+      max-mutants:
+        description: 'Maximum mutants per target. Use 0 for all mutants. Scheduled runs use 150.'
+        type: string
+        default: '0'
+      seed:
+        description: 'Decimal fuzz and sampling seed. Leave empty to use the UTC date.'
+        type: string
+        default: ''
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  FOUNDRY_DISABLE_NIGHTLY_WARNING: '1'
+
+jobs:
+  seed:
+    name: Choose seed
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      id-token: write
+    outputs:
+      seed: ${{ steps.seed.outputs.seed }}
+    steps:
+      - name: Secure runner
+        uses: tempoxyz/gh-actions/actions/secure-runner@ae362fbb5b5ff1100269c86935b781a09845144e # 2026-12-01T02-58-01Z-ae362fbb
+
+      - name: Choose seed
+        id: seed
+        env:
+          INPUT_SEED: ${{ inputs.seed }}
+        run: |
+          set -euo pipefail
+          seed=${INPUT_SEED:-$(date -u +%Y%m%d)}
+          if [[ ! "$seed" =~ ^(0|[1-9][0-9]{0,19})$ ]]; then
+            echo 'Seed must be a decimal integer of up to 20 digits without leading zeros.' >&2
+            exit 1
+          fi
+          printf 'Seed %s\n' "$seed"
+          printf 'seed=%s\n' "$seed" >> "$GITHUB_OUTPUT"
+
+  fuzz:
+    name: Deep fuzz (${{ matrix.suites }})
+    needs: seed
+    runs-on: ${{ vars.DEPOT_ENABLED == 'true' && 'depot-ubuntu-latest-4' || 'ubuntu-latest' }}
+    # 512 x 128 invariant calls are eight times the regular CI workload. Keep expensive campaigns
+    # apart and leave room for the managed invariant and differentials with CI-specific limits.
+    timeout-minutes: 345
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - suites: v1 and managed
+            exclude: 'contracts/test/{fork,invariant,managed/invariant,v2}/**'
+          - suites: v1 invariants
+            path: 'contracts/test/invariant/**'
+          - suites: managed invariants
+            path: 'contracts/test/managed/invariant/**'
+          - suites: v2
+            path: 'contracts/test/v2/**'
+            exclude: 'contracts/test/v2/invariant/**'
+          - suites: v2 invariants
+            path: 'contracts/test/v2/invariant/**'
+          - suites: managed on Tempo
+            path: 'contracts/test/{managed/**,fork/managed/*Gas.t.sol}'
+            exclude: 'contracts/test/managed/invariant/**'
+            network: tempo
+          - suites: v2 access on Tempo
+            path: 'contracts/test/{fork/VenueAccessGas.t.sol,v2/VenueAccess*.t.sol,v2/MockFidelity.t.sol}'
+            network: tempo
+    steps:
+      - name: Secure runner
+        uses: tempoxyz/gh-actions/actions/secure-runner@ae362fbb5b5ff1100269c86935b781a09845144e # 2026-12-01T02-58-01Z-ae362fbb
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Initialize build submodules
+        run: git submodule update --init lib/forge-std lib/openzeppelin-contracts
+
+      - uses: tempoxyz/gh-actions/actions/setup-foundry@ae362fbb5b5ff1100269c86935b781a09845144e # 2026-12-01T02-58-01Z-ae362fbb
+        with:
+          version: v1.8.1
+          cache: 'false'
+
+      - name: Install source-pinned Solar
+        working-directory: .
+        run: bin/install-solar
+
+      - name: Test under the audit profile
+        env:
+          FOUNDRY_PROFILE: audit
+          TEST_PATH: ${{ matrix.path }}
+          TEST_EXCLUDE: ${{ matrix.exclude }}
+          TEST_NETWORK: ${{ matrix.network }}
+          SEED: ${{ needs.seed.outputs.seed }}
+        run: |
+          set -euo pipefail
+          # Foundry derives invariant worker counts from the thread pool. Use the same size for local replay.
+          args=(--force -vvv --threads 4 --fuzz-seed "$SEED")
+          if [[ -n "$TEST_PATH" ]]; then args+=(--match-path "$TEST_PATH"); fi
+          if [[ -n "$TEST_EXCLUDE" ]]; then args+=(--no-match-path "$TEST_EXCLUDE"); fi
+          if [[ -n "$TEST_NETWORK" ]]; then args+=(--network "$TEST_NETWORK"); fi
+          {
+            printf 'Reproduce with\n\n```bash\nbin/install-solar\nFOUNDRY_PROFILE=audit forge test'
+            printf ' %q' "${args[@]}"
+            printf '\n```\n'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          forge test "${args[@]}"
+
+  mutation-plan:
+    name: Select mutation targets
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    outputs:
+      contracts: ${{ steps.plan.outputs.contracts }}
+    steps:
+      - name: Secure runner
+        uses: tempoxyz/gh-actions/actions/secure-runner@ae362fbb5b5ff1100269c86935b781a09845144e # 2026-12-01T02-58-01Z-ae362fbb
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24
+
+      - name: Select mutation targets
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_CONTRACTS: ${{ inputs.contracts }}
+        run: |
+          set -euo pipefail
+          args=(plan)
+          if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
+            last=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/nightly.yml/runs" \
+              -f event=schedule -f status=success -f branch="$GITHUB_REF_NAME" -F per_page=1 \
+              --jq '.workflow_runs[0].head_sha // empty')
+            if [[ "$last" =~ ^[0-9a-f]{40}$ ]] && git merge-base --is-ancestor "$last" HEAD; then
+              printf 'Changes since %s\n' "$last"
+              args+=(--changed-from "$last")
+            fi
+          elif [[ -n "$INPUT_CONTRACTS" ]]; then
+            args+=(--contracts "$INPUT_CONTRACTS")
+          fi
+          unset GH_TOKEN
+          contracts=$(node contracts/test/mutation/mutation.mjs "${args[@]}" | jq -ces '
+            if length == 1 and (.[0] | type == "array" and all(.[]; type == "string"))
+            then .[0] else error("expected one JSON array of contract names") end
+          ')
+          printf 'Selected targets %s\n' "$contracts"
+          printf 'contracts=%s\n' "$contracts" >> "$GITHUB_OUTPUT"
+
+  mutation:
+    name: Mutate ${{ matrix.contract }}
+    needs: [seed, mutation-plan]
+    if: ${{ needs.mutation-plan.outputs.contracts != '[]' }}
+    runs-on: ${{ vars.DEPOT_ENABLED == 'true' && 'depot-ubuntu-latest-4' || 'ubuntu-latest' }}
+    # Each mutant compiles and tests its affected suites. Keep the ceiling below GitHub's six-hour job limit.
+    timeout-minutes: 345
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        contract: ${{ fromJSON(needs.mutation-plan.outputs.contracts) }}
+    steps:
+      - name: Secure runner
+        uses: tempoxyz/gh-actions/actions/secure-runner@ae362fbb5b5ff1100269c86935b781a09845144e # 2026-12-01T02-58-01Z-ae362fbb
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Initialize build submodules
+        run: git submodule update --init lib/forge-std lib/openzeppelin-contracts
+
+      - uses: tempoxyz/gh-actions/actions/setup-foundry@ae362fbb5b5ff1100269c86935b781a09845144e # 2026-12-01T02-58-01Z-ae362fbb
+        with:
+          version: v1.8.1
+          cache: 'false'
+
+      - name: Install source-pinned Solar
+        working-directory: .
+        run: bin/install-solar
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24
+
+      - name: Compare survivors with the baseline
+        env:
+          CONTRACT: ${{ matrix.contract }}
+          INPUT_MAX_MUTANTS: ${{ inputs.max-mutants }}
+          SEED: ${{ needs.seed.outputs.seed }}
+        run: |
+          set -euo pipefail
+          max_mutants=150
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            max_mutants=${INPUT_MAX_MUTANTS:-0}
+          fi
+          args=(contracts/test/mutation/mutation.mjs check --contract "$CONTRACT" --max-mutants "$max_mutants" --seed "$SEED")
+          {
+            printf 'Reproduce with\n\n```bash\nbin/install-solar\nnode'
+            printf ' %q' "${args[@]}"
+            printf '\n```\n'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          node "${args[@]}"

@@ -57,6 +57,9 @@ jobs:
       - name: Build
         run: forge build
 
+      - name: Check mutation operators
+        run: node --test contracts/test/mutation/operators.test.mjs
+
       - name: Check deployable contract sizes
         run: forge build --sizes
 

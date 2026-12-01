@@ -488,6 +488,36 @@ forge test -vvv --match-path 'contracts/test/fork/*'
 Report upstream source or interface failures separately from local unit or invariant failures. Earn is external integration context, not a propAMM build dependency; CI initializes only the public build
 submodules required for compilation.
 
+### Nightly fuzz and mutation testing
+
+The Nightly workflow runs at 04:17 UTC and supports manual dispatch. The `audit` profile runs 10,000 fuzz cases
+and 512 invariant sequences at depth 128, including separate local Tempo precompile jobs. All jobs use the UTC date
+as a decimal seed for the audit fuzz campaigns and mutant sampling unless a manual run supplies one. Each job
+prints its replay command.
+
+Mutation testing uses Node 24 and Foundry v1.8.1. The initial targets are `PushPriceOracle`, tested by its oracle
+suite, and `HotWord`, `LadderMath`, and `ShapeWord`, tested by the three `LadderMath*.t.sol` suites. The tool uses
+the Solidity 0.8.30 syntax tree to locate edits. The pinned Solar compiler builds each edit in a scratch directory
+and produces the creation and runtime bytecode used for comparison, with metadata disabled. The comparison includes
+production contracts that import an internal library. A test failure kills a mutant. If the relevant tests pass
+despite a bytecode change, the mutant is a survivor. The check fails for survivors absent from
+`contracts/test/mutation/survivors.json`. Mutation test execution uses a fixed seed so sampled jobs compare against
+the same baseline. Both Nightly campaigns run independently of the required pull-request checks.
+
+```bash
+node --test contracts/test/mutation/operators.test.mjs
+node contracts/test/mutation/mutation.mjs plan
+node contracts/test/mutation/mutation.mjs list --contract LadderMath
+node contracts/test/mutation/mutation.mjs check --contract LadderMath --seed 20261201
+node contracts/test/mutation/mutation.mjs update --contract LadderMath
+```
+
+Scheduled runs select targets whose production or test dependencies changed since the last successful scheduled
+run and sample up to 150 mutations per target. A manual run can select a JSON array of seeded targets and an
+optional per-target limit. Zero runs all mutations. To seed a new target, add its source and test glob to
+`mutation.mjs`, run `update`, review and explain each new survivor, then run `check`. The update command preserves
+reasons for previously accepted survivors and leaves new ones blank for review.
+
 ## Rust and TypeScript SDK names
 
 The TypeScript SDK uses the Rust SDK's names, in TypeScript casing, wherever both SDKs have the concept. Keep this

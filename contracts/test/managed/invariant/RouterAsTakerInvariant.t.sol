@@ -640,6 +640,8 @@ contract RouterAsTakerHandler is Test {
 /// forge-config: default.invariant.depth = 48
 /// forge-config: ci.invariant.runs = 256
 /// forge-config: ci.invariant.depth = 48
+/// forge-config: audit.invariant.runs = 512
+/// forge-config: audit.invariant.depth = 128
 /// forge-config: coverage.invariant.runs = 32
 /// forge-config: coverage.invariant.depth = 32
 contract RouterAsTakerInvariantTest is StdInvariant, Test {
