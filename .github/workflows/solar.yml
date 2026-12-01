@@ -38,7 +38,7 @@ jobs:
       id-token: write
     steps:
       - name: Secure runner
-        uses: tempoxyz/gh-actions/actions/secure-runner@35019557465e3c38ee3468be171771fd73577584 # 2026-10-20T06-22-38Z-35019557
+        uses: tempoxyz/gh-actions/actions/secure-runner@ae362fbb5b5ff1100269c86935b781a09845144e # 2026-12-01T02-58-01Z-ae362fbb
 
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -56,7 +56,7 @@ jobs:
 
       # Only a run on main that builds the pinned SOLAR_REF saves; a solar-ref override never seeds main's cache, so the
       # cache other runs restore only ever holds the reviewed pin's build.
-      - uses: tempoxyz/gh-actions/vendor/Swatinem/rust-cache@35019557465e3c38ee3468be171771fd73577584 # 2026-10-20T06-22-38Z-35019557
+      - uses: tempoxyz/gh-actions/vendor/Swatinem/rust-cache@ae362fbb5b5ff1100269c86935b781a09845144e # 2026-12-01T02-58-01Z-ae362fbb
         with:
           workspaces: .solar -> target
           save-if: ${{ github.ref == 'refs/heads/main' && (inputs.solar-ref == '' || inputs.solar-ref == env.SOLAR_REF) }}
@@ -69,7 +69,7 @@ jobs:
           cargo +stable build --release --locked --bin solar
           echo "SOLAR=$PWD/target/release/solar" >> "$GITHUB_ENV"
 
-      - uses: tempoxyz/gh-actions/actions/setup-foundry@35019557465e3c38ee3468be171771fd73577584 # 2026-10-20T06-22-38Z-35019557
+      - uses: tempoxyz/gh-actions/actions/setup-foundry@ae362fbb5b5ff1100269c86935b781a09845144e # 2026-12-01T02-58-01Z-ae362fbb
         with:
           # The version verify.yml pins: gas and cheatcode behaviour change between releases.
           version: v1.8.1
