@@ -16,7 +16,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: ./.github/workflows/verify.yml # zizmor: ignore[self-repository] actionlint does not support $/ references yet.
+    uses: $/.github/workflows/verify.yml
 
   # Checks the USDY adapter against Ondo's official Ethereum USDY oracle on a
   # mainnet fork. Non-blocking failures signal interface drift (or RPC flakiness).
