@@ -33,6 +33,12 @@ remappings = [
 fuzz = { runs = 1024 }
 invariant = { runs = 256, depth = 32 }
 
+# The nightly workflow gives each invariant a longer campaign and surfaces any handler revert.
+# Managed invariants with inline default limits also set the audit counts inline.
+[profile.audit]
+fuzz = { runs = 10000 }
+invariant = { runs = 512, depth = 128, fail_on_revert = true }
+
 # The Coverage job (verify.yml): the ci profile's values, and every test's inline `ci.` config is repeated as
 # `coverage.`, so every suite runs as in the Test job except the managed v1 and v2 differentials and the managed
 # invariant campaign, whose inline `coverage.` config runs fewer sequences. Coverage instruments every call: at their

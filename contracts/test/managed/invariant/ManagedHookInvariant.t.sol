@@ -447,6 +447,8 @@ contract ManagedHookLedgerHandler is Test {
 /// forge-config: ci.invariant.runs = 256
 /// forge-config: ci.invariant.depth = 32
 /// forge-config: ci.invariant.fail-on-revert = true
+/// forge-config: audit.invariant.runs = 512
+/// forge-config: audit.invariant.depth = 128
 /// forge-config: coverage.invariant.runs = 256
 /// forge-config: coverage.invariant.depth = 32
 /// forge-config: coverage.invariant.fail-on-revert = true

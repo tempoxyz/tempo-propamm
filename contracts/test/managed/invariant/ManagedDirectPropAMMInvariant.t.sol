@@ -1051,6 +1051,8 @@ contract ManagedPoolHandler is Test {
 /// forge-config: default.invariant.runs = 64
 /// forge-config: default.invariant.depth = 32
 /// forge-config: ci.invariant.runs = 64
+/// forge-config: audit.invariant.runs = 512
+/// forge-config: audit.invariant.depth = 128
 /// forge-config: coverage.invariant.runs = 8
 contract ManagedDirectPropAMMInvariantTest is StdInvariant, Test {
     uint256 internal constant MAX_AGE = 90_000;
