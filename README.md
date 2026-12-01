@@ -8,7 +8,7 @@ trade.
 > [v2 guide](contracts/src/v2/README.md#deployments)). The managed pool core (`contracts/src/managed`) was audited by
 > Sigma Prime and is deployed on Tempo mainnet (see the [managed guide](contracts/src/managed/README.md#deployments));
 > each maker creates its own pool from the factory. `DirectPropAMM` and its buffer helper were reviewed by Sigma Prime with
-> Earn; the other v1 contracts are unaudited, and there is no supported v1 deployment.
+> Earn, as were two oracle adapters; the other v1 contracts are unaudited, and there is no supported v1 deployment.
 > `Registry` is a separate, unaudited discovery sidecar and is not deployed.
 
 ## Deployments
@@ -78,17 +78,18 @@ Report vulnerabilities to [security@tempo.xyz](mailto:security@tempo.xyz), not i
 known limits and risks.
 
 Audits: Sigma Prime reviewed `contracts/src/v2` at commit `459ccf7`; all six findings (low and informational) were
-resolved and retested. The final report is v2.0, October 2026.
+resolved and retested at `d74f248`, the code the mainnet core matches. The final report is v2.1, October 2026.
 
 Sigma Prime reviewed the managed pool core at commit `0569025`: `ManagedDirectPropAMM`, `PoolFactory`, `Settler`
 and their four interfaces in `contracts/src/managed`. It found no vulnerabilities; its one informational item
 summarizes the review. Routers, hook implementations and vault peripherals were out of scope. The report is v1.0,
 November 2026.
 
-Sigma Prime also reviewed the `DirectPropAMM` pool contract and its buffer helper in its PropAMM & Earn review (v2.0, August 2026), listed
-with Earn's audits in [tempoxyz/contracts](https://github.com/tempoxyz/contracts/blob/main/docs/audits.md);
-later changes are not covered by it. The rebalance controller, the oracle adapters and `Registry` have not been
-audited. The v2 and managed reports are published in [`audits/`](audits/).
+Sigma Prime also reviewed `DirectPropAMM`, its buffer helper, `OndoUSDYPriceOracleAdapter` and
+`ChainlinkPriceOracleAdapter` in its PropAMM & Earn review (v2.0, August 2026), with Earn's Veda integration; all four
+findings were resolved. Later changes are not covered by it, and [tempoxyz/contracts](https://github.com/tempoxyz/contracts/blob/main/docs/audits.md)
+tracks the Earn side. The rebalance controller, the other oracle adapters and `Registry` have not been audited.
+All three reports are published in [`audits/`](audits/).
 
 ## Repository
 
