@@ -7,8 +7,8 @@ trade.
 > **Status:** v2 was audited by Sigma Prime ([audits](audits/)) and its core is deployed on Tempo mainnet (see the
 > [v2 guide](contracts/src/v2/README.md#deployments)). The managed pool core (`contracts/src/managed`) was audited by
 > Sigma Prime and is deployed on Tempo mainnet (see the [managed guide](contracts/src/managed/README.md#deployments));
-> each maker creates its own pool from the factory. `DirectPropAMM` and its buffer helper were reviewed by Sigma Prime with
-> Earn; the other v1 contracts are unaudited, and there is no supported v1 deployment.
+> each maker creates its own pool from the factory. Sigma Prime reviewed `DirectPropAMM`, its buffer helper and two
+> oracle adapters with Earn. The other v1 contracts are unaudited, and there is no supported v1 deployment.
 > `Registry` is a separate, unaudited discovery sidecar and is not deployed.
 
 ## Deployments
@@ -77,18 +77,19 @@ Both SDKs use the same names and are held to the same test vectors as the contra
 Report vulnerabilities to [security@tempo.xyz](mailto:security@tempo.xyz), not in public issues. Each guide lists its
 known limits and risks.
 
-Audits: Sigma Prime reviewed `contracts/src/v2` at commit `459ccf7`; all six findings (low and informational) were
-resolved and retested. The final report is v2.0, October 2026.
+Audits: Sigma Prime reviewed `contracts/src/v2` at commit `459ccf7` and retested the fixes for all six findings
+(low and informational) at `d74f248`, the commit the mainnet core matches. The final report is v2.1, October 2026.
 
 Sigma Prime reviewed the managed pool core at commit `0569025`: `ManagedDirectPropAMM`, `PoolFactory`, `Settler`
 and their four interfaces in `contracts/src/managed`. It found no vulnerabilities; its one informational item
 summarizes the review. Routers, hook implementations and vault peripherals were out of scope. The report is v1.0,
 November 2026.
 
-Sigma Prime also reviewed the `DirectPropAMM` pool contract and its buffer helper in its PropAMM & Earn review (v2.0, August 2026), listed
-with Earn's audits in [tempoxyz/contracts](https://github.com/tempoxyz/contracts/blob/main/docs/audits.md);
-later changes are not covered by it. The rebalance controller, the oracle adapters and `Registry` have not been
-audited. The v2 and managed reports are published in [`audits/`](audits/).
+Sigma Prime's PropAMM & Earn review (v2.0, August 2026) covered `DirectPropAMM`, its buffer helper,
+`OndoUSDYPriceOracleAdapter` and `ChainlinkPriceOracleAdapter`, along with Earn's Veda integration. All four findings
+are resolved. The review does not cover later changes. [tempoxyz/contracts](https://github.com/tempoxyz/contracts/blob/main/docs/audits.md)
+tracks Earn's audit coverage. The rebalance controller, the other oracle adapters and `Registry` are unaudited. All
+three reports are in [`audits/`](audits/).
 
 ## Repository
 
