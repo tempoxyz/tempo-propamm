@@ -12,7 +12,8 @@ never its price.
 > review (August 2026; see [audits](../audits/)). There is no supported v1 deployment. Pools are immutable:
 > the hook-based `ManagedDirectPropAMM` and caller-only managed Settler require new deployments, not upgrades.
 > The managed Settler ABI now requires `swap(pool, params)`; see [swap guide](src/managed/README.md#execute-a-swap).
-> The earlier managed-pool demo on the Moderato testnet uses pair-wide fees, not this version. No redeployment is recorded here.
+> The earlier managed-pool demo on the Moderato testnet uses pair-wide fees, not this version; the current core's
+> mainnet and Moderato deployments are in the [managed guide](src/managed/README.md#deployments).
 > `DirectPropAMM` and propAMM v2 are unchanged.
 
 The managed Settler is the separate settlement contract takers approve and call; it transfers input directly
