@@ -28,7 +28,17 @@ Tempo mainnet (chain ID 4217). Every contract below has verified source, and no 
 
 The two Settlers are different contracts: approve the one for the system you trade on. Records:
 [v2](docs/v2-deployment.md#mainnet-deployment), [managed](docs/deployment.md#mainnet-core) and
-[price adapters](docs/deployment.md#mainnet-price-adapters). Testnet deployments are in each guide.
+[price adapters](docs/deployment.md#mainnet-price-adapters).
+
+Moderato testnet (chain ID 42431). The managed core is the same code as on mainnet, with verified source
+([record](docs/deployment.md#moderato-core)). The v2 testnet core is an older version, listed in the
+[v2 guide](contracts/src/v2/README.md#moderato-testnet-chain-id-42431).
+
+| System | Contract | Address |
+| --- | --- | --- |
+| Managed | PoolFactory | [0x703985bf541af5F8aFf20843012AA53a407Bbac3](https://explore.moderato.tempo.xyz/address/0x703985bf541af5F8aFf20843012AA53a407Bbac3) |
+| Managed | Settler | [0x3c9D6207dA1a14D805850EE232C218b992a69afC](https://explore.moderato.tempo.xyz/address/0x3c9D6207dA1a14D805850EE232C218b992a69afC) |
+| Managed | Pool implementation | [0x6eaAA9ea73E4bA235C6bB90D60190f976F4265D7](https://explore.moderato.tempo.xyz/address/0x6eaAA9ea73E4bA235C6bB90D60190f976F4265D7) |
 
 ## Choose a contract
 

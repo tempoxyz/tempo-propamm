@@ -1,0 +1,17 @@
+{
+  "chainId": 42431,
+  "compiler": "0.8.30+commit.d83529b.solar.0.2.0",
+  "contracts": {
+    "poolFactory": "0x703985bf541af5F8aFf20843012AA53a407Bbac3",
+    "poolImplementation": "0x6eaAA9ea73E4bA235C6bB90D60190f976F4265D7",
+    "settler": "0x3c9D6207dA1a14D805850EE232C218b992a69afC"
+  },
+  "creationCodeHash": "0xb3c0c176afe504ad6b9a293042970a502187ce74832652265cc054babd983606",
+  "deployer": "0x9395cEf41C8111CE1e139e1BCF096D7f0B745989",
+  "deployerNonce": 0,
+  "network": "tempo-moderato",
+  "sourceCommit": "e81f45226547b89b5781e4c1091dc0394bd56d41",
+  "startBlock": 48047779,
+  "status": "verified",
+  "transaction": "0xd46544dd3c29909078da6413622120e4440aa77a1917185d0ae8f4fcd9b0e8ae"
+}

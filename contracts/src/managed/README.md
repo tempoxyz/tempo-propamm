@@ -31,6 +31,21 @@ its own pool with `PoolFactory.createPool(owner, salt)`. See the
 [mainnet manifest](../../../deployments/tempo-mainnet/managed-core.json) and the
 [deployment record](../../../docs/deployment.md#mainnet-core).
 
+### Moderato testnet (chain ID 42431)
+
+Deployed on 2026-12-08 from `e81f452`, with the same creation code as the mainnet core. The three core contracts
+have verified source.
+
+| Contract | Address |
+|---|---|
+| PoolFactory | [0x703985bf541af5F8aFf20843012AA53a407Bbac3](https://explore.moderato.tempo.xyz/address/0x703985bf541af5F8aFf20843012AA53a407Bbac3) |
+| Pool implementation | [0x6eaAA9ea73E4bA235C6bB90D60190f976F4265D7](https://explore.moderato.tempo.xyz/address/0x6eaAA9ea73E4bA235C6bB90D60190f976F4265D7) |
+| Settler (the factory's default) | [0x3c9D6207dA1a14D805850EE232C218b992a69afC](https://explore.moderato.tempo.xyz/address/0x3c9D6207dA1a14D805850EE232C218b992a69afC) |
+
+As on mainnet, the deployer holds no role in this core, and the deployment created no pool, pair or inventory. See
+the [Moderato manifest](../../../deployments/tempo-moderato/managed-core.json) and the
+[deployment record](../../../docs/deployment.md#moderato-core).
+
 ## Why this is useful for Earn vaults
 
 Earn vaults convert between yield-bearing assets and the stablecoin used for deposits and redemptions.

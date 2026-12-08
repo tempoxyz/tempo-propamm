@@ -366,7 +366,7 @@ a Veda NAV engine, at the new one.
 
 The hook-based managed rework requires a new immutable deployment. Historical pair-wide and per-taker-fee
 pools cannot be upgraded and are not evidence for this ABI. The hook-based core is deployed on Tempo mainnet
-([Mainnet core](#mainnet-core)); no pool is recorded here.
+([Mainnet core](#mainnet-core)) and on Moderato testnet ([Moderato core](#moderato-core)); no pool is recorded here.
 
 A `ManagedDirectPropAMM` is deployed paused, with its pairs `Closed`, and the deployment moves no inventory.
 Tokens donated to its predicted address before deployment may already be present. It is then opened in this order: sponsors and
@@ -409,6 +409,41 @@ Tempo's source verifier returned `exact_match` for all three contracts:
 A maker's pool is a clone: `PoolFactory.createPool(owner, salt)` creates it paused, with no pairs, at the address
 `predictPool(creator, owner, salt)` returns. `DeployManagedPool.s.sol` below instead deploys a standalone pool
 with no factory, which the shared Settler does not accept.
+
+### Moderato core
+
+The same core is deployed on Moderato testnet (chain ID 42431), so pools can be created and rehearsed against the
+mainnet code. See the [manifest](../deployments/tempo-moderato/managed-core.json).
+
+| Contract | Address |
+| --- | --- |
+| PoolFactory | `0x703985bf541af5F8aFf20843012AA53a407Bbac3` |
+| Pool implementation | `0x6eaAA9ea73E4bA235C6bB90D60190f976F4265D7` |
+| Settler | `0x3c9D6207dA1a14D805850EE232C218b992a69afC` |
+
+Deployment transaction: [48047779](https://explore.moderato.tempo.xyz/tx/0xd46544dd3c29909078da6413622120e4440aa77a1917185d0ae8f4fcd9b0e8ae), on 2026-12-08. Deployer:
+`0x9395cEf41C8111CE1e139e1BCF096D7f0B745989`, a single-use testnet account, protocol nonce 0, ending at 1. The receipt
+succeeded; it used 18,284,564 gas and the wallet paid 0.037255 pathUSD in fees (fee token
+`0x20C0000000000000000000000000000000000000`). `contracts/script/managed/DeployManagedCore.s.sol` sent it as a single
+CREATE carrying `PoolFactory`'s creation code, after its simulation predicted all three addresses. No pool, pair or
+inventory was created, and the deployer holds no role in the core.
+
+Source: `e81f45226547b89b5781e4c1091dc0394bd56d41`, built with Foundry v1.8.1 and the pinned Solar compiler
+(`0.8.30+commit.d83529b.solar.0.2.0`). Its `contracts/src/managed` Solidity sources are unchanged from the mainnet
+core's commit, and the transaction's creation code is byte for byte the mainnet core's (the manifests share one
+`creationCodeHash`). After deployment, the runtime code of all three contracts equalled a fresh build at that commit,
+and the mainnet contracts' code, with only the immutables differing; `factory.implementation()` and
+`factory.defaultSettler()` return the addresses above; the implementation and the Settler name the factory; the
+implementation has a zero owner and cannot be initialized; and the factory reports neither as a pool.
+
+Tempo's source verifier returned `exact_match` for all three contracts:
+[PoolFactory](https://contracts.tempo.xyz/verify-ui/jobs/9436a720-4fa9-47b1-b6de-4cd4e2148c05),
+[ManagedDirectPropAMM](https://contracts.tempo.xyz/verify-ui/jobs/b7ad577d-5f6e-4ca8-b438-a494f45bb988), and
+[Settler](https://contracts.tempo.xyz/verify-ui/jobs/265c2ed1-8e4e-4ac6-b3c8-6aa221eeadb1).
+
+The factory in [`managed-smoke-2026-11-03.json`](../deployments/tempo-moderato/managed-smoke-2026-11-03.json) is an
+earlier smoke test of the contracts as they were before the hook-based rework, with unverified source. It is not
+this core: create pools from the factory above.
 
 ### Mainnet price adapters
 
