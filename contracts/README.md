@@ -1,26 +1,22 @@
 # propAMM v1
 
-propAMM v1 is a permissioned, oracle-priced venue on Tempo where a market maker trades its own inventory with
-the takers it approves. Swaps use one oracle mid-price against inventory the owner funds and owns: there are no
-liquidity shares, bonding curve or public deposits. `DirectPropAMM` holds one pair, with no spread or swap fee.
-`ManagedDirectPropAMM` holds any number of pairs over one shared inventory, with one optional policy hook per pair
-and taker lists that sponsors manage for their own users. Inventory decides whether a trade settles,
-never its price.
+propAMM v1 pools trade a maker's inventory at an oracle price on Tempo. Inventory limits the size of a swap,
+not its price. Pools have no bonding curve, issue no liquidity shares and accept no public deposits.
 
-> **Status:** the managed pool core was audited by Sigma Prime at `0569025` ([audits](../audits/));
-> hook implementations and routers were not. `DirectPropAMM` and its buffer helper were reviewed separately in Sigma Prime's PropAMM & Earn
-> review (August 2026; see [audits](../audits/)). There is no supported v1 deployment. Pools are immutable:
-> the hook-based `ManagedDirectPropAMM` and caller-only managed Settler require new deployments, not upgrades.
-> The managed Settler ABI now requires `swap(pool, params)`; see [swap guide](src/managed/README.md#execute-a-swap).
-> The earlier managed-pool demo on the Moderato testnet uses pair-wide fees, not this version; the current core's
-> mainnet and Moderato deployments are in the [managed guide](src/managed/README.md#deployments).
-> `DirectPropAMM` and propAMM v2 are unchanged.
+- **`DirectPropAMM`** is a standalone, single-pair pool with no spread or swap fee. The owner allows takers
+  and recipients separately.
+- **[`ManagedDirectPropAMM`](src/managed/README.md)** shares inventory across pairs, each with its own oracle,
+  access mode, sponsor lists and optional fee hook. The owner can deploy a standalone pool or create one
+  through `PoolFactory`.
 
-The managed Settler is the separate settlement contract takers approve and call; it transfers input directly
-into a pool before requesting its prepaid fill. Routers use the same entry point and trade as themselves.
+> **Deployments:** The managed core is deployed on [Tempo mainnet and Moderato](src/managed/README.md#deployments).
+> The earlier Moderato demo used pair-wide fees. Its pools are immutable and do not support the current hooks
+> or [managed Settler](src/managed/README.md#execute-a-swap). The factory does not create `DirectPropAMM` pools.
 
-> **Successor:** propAMM v2, in which makers post their own price ladders. See the [v2 guide](src/v2/README.md).
+Sigma Prime reviewed the managed core at `0569025`, excluding hook implementations and routers. Its separate
+PropAMM & Earn review covered `DirectPropAMM` and its buffer helper. See the [audit reports](../audits/).
 
+For maker-posted price ladders instead of oracle pricing, see the [v2 guide](src/v2/README.md).
 Deployment and operations are in [`docs/deployment.md`](../docs/deployment.md).
 
 ## At a glance
@@ -37,7 +33,7 @@ Deployment and operations are in [`docs/deployment.md`](../docs/deployment.md).
 | Oracle controls | Positive price, effective-timestamp freshness, future-time rejection, and a directional deviation guard |
 | Quote binding | Caller deadline, per-swap oracle-price tolerance (`0` is exact), and minimum effective timestamp |
 | Emergency control | `DirectPropAMM`: guardian or owner pauses. Managed pool: owner alone pauses and closes pairs. Only the owner unpauses |
-| Upgradeability | None; each pool is a standalone deployment |
+| Upgradeability | None. Both standalone pools and factory-created clones are immutable. |
 
 ## How pricing works
 
@@ -137,18 +133,21 @@ limits in step 6, and an additional event when a nonzero fee is charged ([Swaps 
 
 ## Taker approvals and Tempo access keys
 
-Approve the pool for each swap exactly, in the same 0x76 batch as the swap:
+For **direct swaps**, approve the pool in the same 0x76 batch as the swap:
 
 1. Exact input: `approve(pool, amountIn)`, then `swapExactInput`, which consumes the allowance fully.
 2. Exact output: `approve(pool, maxAmountIn)`, then `swapExactOutput`, then `approve(pool, 0)` to clear what the swap
    didn't spend.
 
-Never leave a standing pool allowance on an account that has access keys. Tempo charges an access key's spending limit
-when the key approves, not when the pool pulls with `transferFromWithMemo`. A key that approves only what its swap
-spends stays within its limit, but a standing allowance, such as one the root key granted earlier, lets any of the
-account's keys swap past it: on `DirectPropAMM` to any allowlisted recipient, on `ManagedDirectPropAMM` to the account,
-from where the key can move the output under that token's own limit. Tempo accepts this for every allowance-based
-contract, so the pools don't check the signing key.
+For a **[managed Settler swap](src/managed/README.md#execute-a-swap)**, first check that `pool.settler()` matches
+the Settler you trust. Approve that Settler instead of the pool, then call `swap(pool, params)`. Use the same amount
+limits and clear any unused allowance in the same batch. The Settler accepts only pools created by its factory.
+
+Never leave a standing allowance on an account that has access keys. Tempo charges an access key's spending limit
+when the key approves, not when the pool or Settler pulls the tokens. A standing allowance, such as one the root
+key granted earlier, can let a key with permission to call the swap spend past its limit: on `DirectPropAMM` to any
+allowlisted recipient, on `ManagedDirectPropAMM` to the account, from where the key can move the output under that
+token's own limit. Tempo accepts this for every allowance-based contract, so the pools don't check the signing key.
 
 ## Oracle model
 
@@ -183,7 +182,7 @@ An oracle that prices in USD assumes the quote token is worth 1 USD. No pool che
 
 ### USDY pricing
 
-Ondo's [USDY oracle](https://docs.ondo.finance/developer-guides/usdy-instant-manager-integration#usdy-price-oracle)
+Ondo's [USDY oracle](https://docs.ondo.finance/general-access-products/usdy/usdy-instant-manager-integration#usdy-price-oracle)
 wrapper's `getPriceData()` returns an 18-decimal USD price that Ondo computes on read from its rate schedule, and the
 current block timestamp. `OndoUSDYPriceOracleAdapter` reads only that price and returns `block.timestamp` as
 `updatedAt`. It never reads the oracle behind the wrapper (`rwaOracle()`), whose interface Ondo changes when it
@@ -194,9 +193,11 @@ read.
 Because the price is always current, a USDY pool's `maxOracleAge` never trips; the directional deviation limit and the
 swap's quoted-price binding bound a wrong or overridden Ondo price. The price can move every second, so a quote at
 zero price tolerance executes only in the block it was read in. The buffer helper quotes and swaps in one transaction;
-an outside taker quoting off chain needs a tolerance of at least 1 bp. The deviation anchor moves with each trade, so a
-direction left untraded for longer than its limit allows (about 50 days at 50 bps and Ondo's current rate) needs a
-paused `resetPriceAnchor`.
+an outside taker quoting off chain needs a tolerance of at least 1 bp.
+
+If an idle direction drifts past its deviation limit, the owner can pause `DirectPropAMM` and call
+`resetPriceAnchor`. On a managed pool, a reset requires the pair to be `Closed`, not just a paused pool. The owner
+can also [refresh the anchor on a live pair](#closing-and-pausing) within an explicit price bound.
 
 The adapter must read a wrapper on its own chain: a Tempo contract can't read Ondo's Ethereum wrapper.
 [`TempoMainnet.sol`](src/TempoMainnet.sol) pins Tempo mainnet's USDY token and USDY oracle wrapper; verify both against
@@ -206,11 +207,11 @@ Ondo's documentation before deploying.
 
 | Role | `DirectPropAMM` | `ManagedDirectPropAMM` |
 | --- | --- | --- |
-| Owner | Fund; withdraw while paused; taker and recipient allowlists; guardian; oracle and risk settings and anchor resets while paused; pause and unpause; ownership transfer | Fund; withdraw at any time; add and remove pairs; set pair modes; home lists; register, reset, switch on or off, and admit or remove sponsors; deny and lift denials; a pair's hook, oracle and risk settings and anchor resets while it is `Closed`; bounded anchor refreshes on a live pair; close pairs; pause and unpause; ownership transfer |
+| Owner | Fund; withdraw while paused; taker and recipient allowlists; guardian; oracle and risk settings and anchor resets while paused; pause and unpause; ownership transfer | Fund; withdraw at any time; select the Settler; add and remove pairs; set pair modes; home lists; register, reset, switch on or off, and admit or remove sponsors; deny and lift denials; a pair's hook, oracle and risk settings and anchor resets while it is `Closed`; bounded anchor refreshes on a live pair; close pairs; pause and unpause; ownership transfer |
 | Guardian | Pause | No guardian role |
 | Sponsor admin | None | List its users on the pairs its sponsor is enabled and admitted on; delist on any pair; hand its lists to a new key |
 | Oracle reporter | Publish newer observations to `PushPriceOracle` | Same |
-| Taker | Swap while allowed | Swap for itself under the list its swap's `sponsorId` names |
+| Taker | Swap while allowed | Swap for itself. On a `Listed` pair, `sponsorId` selects the list; on an `Open` pair it is not checked |
 | Recipient | Receive swap output, after TIP-1022 resolution, while allowed | None: a swap pays its caller |
 
 - Ownership transfers take two steps: `transferOwnership`, then `acceptOwnership` from the new owner. Keep owner and reporter on separate keys, and put the owner behind a multisig.
@@ -584,34 +585,36 @@ Report vulnerabilities to [security@tempo.xyz](mailto:security@tempo.xyz). See t
 | --- | --- |
 | [`DirectPropAMM`](src/DirectPropAMM.sol) | One pair's inventory, quoting, permissions, settlement, pause and price guard |
 | [`ManagedDirectPropAMM`](src/managed/ManagedDirectPropAMM.sol) | Many oracle-priced pairs with optional hook-quoted input fees over one shared inventory, with per-pair modes and home lists, sponsor lists and a deny list; swaps pay the caller, and the owner withdraws without pausing |
+| [`PoolFactory`](src/managed/PoolFactory.sol) | Creates managed pools and verifies their origin with `isPool` |
+| [`Settler`](src/managed/Settler.sol) | Transfers the caller's input to a factory pool and requests a fill for that caller |
 | [`PushPriceOracle`](src/PushPriceOracle.sol) | Reporter-fed oracle with monotonic source timestamps |
 | [`ChainlinkPriceOracleAdapter`](src/ChainlinkPriceOracleAdapter.sol) | AggregatorV3 adapter |
+| [`Chainlink18To8PriceOracleAdapter`](src/Chainlink18To8PriceOracleAdapter.sol) | Scales an 18-decimal AggregatorV3 price down to 8 decimals without changing its denomination |
 | [`OndoUSDYPriceOracleAdapter`](src/OndoUSDYPriceOracleAdapter.sol) | Read-only Ondo USDY wrapper-price adapter |
 | [`DirectPropAMMBufferHelper`](src/DirectPropAMMBufferHelper.sol) | Optional Veda BoringVault management-call builder |
 | [`DirectPropAMMRebalanceController`](src/DirectPropAMMRebalanceController.sol) | Optional owner of either pool kind, with an offline owner key and a hot keeper that sends each token's inventory only to its fixed liquidation address |
 | [`TempoMainnet`](src/TempoMainnet.sol) | Library of the Tempo mainnet addresses the deploy scripts pin |
 
-The interfaces are in [`src/interfaces`](src/interfaces); `IManagedDirectPropAMM`'s NatSpec documents every managed
-call, error and event.
+See the [shared interfaces](src/interfaces/) and [managed interfaces](src/managed/interfaces/).
+[`IManagedDirectPropAMM`](src/managed/interfaces/IManagedDirectPropAMM.sol) documents the managed pool's
+calls, errors and events.
 
 ## Managed factory and settlement
 
-Managed settlement uses factory clones, address-only provenance, one shared default Settler per factory
-and owner-replaceable settlement. Its only execution entry point, `swap(pool, params)`, executes one
-exact-input or exact-output trade. It does not provide split or multi-hop execution or route discovery.
+Each factory creates one default Settler. The owner can change the Settler for an individual pool.
+The factory's Settler checks that the factory created the pool, then executes a single exact-input or
+exact-output trade with `swap(pool, params)`. It does not split trades, route across pools or discover routes.
 
-The immediate caller supplies and receives every token and selects permissions, hook fees and credits.
-A router therefore trades as itself under the ordinary pool access rules, not a special trust grant.
+The Settler's caller pays the input and receives the output. The pool uses that caller as the taker for
+access, hook fees and rounding credits. A router therefore trades as itself under the ordinary pool access rules.
 It must separately check underlying-user eligibility using pool access views; the core does not enforce
 that router-side policy. Quote for the router. Its credits use `(pairIndex, router, customerId)`; the router
 must partition and authorize customer IDs consistently if it serves multiple users. Customer IDs grant no access.
 Neither pool nor Settler implements user-signature verification or identity forwarding.
 
-This is an ABI break from the explicit-taker draft: rebuild callers for the two-argument Settler swap.
-Router-trust and forwarded-fill APIs are removed. This version is the audited core; it needs new immutable deployments and
-does not change existing deployed contracts, direct pool swap APIs or propAMM v2. See the
-[managed guide](src/managed/README.md#for-routers) for the integration boundary.
-
+If migrating from the draft that took an explicit taker, rebuild callers for the two-argument
+[Settler swap](src/managed/README.md#execute-a-swap). The [current deployments](src/managed/README.md#deployments)
+do not forward user identities. See the [router guide](src/managed/README.md#for-routers).
 
 On the local Tempo harness, `ManagedRoutingGas.t.sol` measures 17,243,216 gas for the factory,
 implementation and shared Settler deployment, and 1,119,106 for a clone. The core fits Tempo’s 30M cap
