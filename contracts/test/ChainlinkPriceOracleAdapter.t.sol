@@ -4,7 +4,7 @@ pragma solidity 0.8.30;
 import { Test } from "forge-std/Test.sol";
 
 import { ChainlinkPriceOracleAdapter } from "../src/ChainlinkPriceOracleAdapter.sol";
-import { DirectPropAMM } from "../src/DirectPropAMM.sol";
+import { DirectPropAMM } from "../../lib/propamm-v1-test/DirectPropAMM.sol";
 import { IAggregatorV3 } from "../src/interfaces/IAggregatorV3.sol";
 import { MockAddressRegistry } from "./mocks/MockAddressRegistry.sol";
 import { MockTIP20 } from "./mocks/MockTIP20.sol";

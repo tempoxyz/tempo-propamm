@@ -9,8 +9,9 @@ application layer.
 ## Read first
 
 - `README.md`: landing page: the two designs, which guide each role reads, and the SDKs.
-- `contracts/README.md`: v1 guide: `DirectPropAMM`, `ManagedDirectPropAMM`, the rebalance controller and their gas
-  tables.
+- `contracts/README.md`: Oracle Managed propAMM, migration from deprecated single-pair v1, the rebalance
+  controller and gas tables.
+- `contracts/src/managed/README.md`: managed integration guide for makers, sponsors, takers and routers.
 - `docs/veda-integration.md`: Earn, Veda, BoringVault, Teller, Accountant, and buffer-helper flow.
 - `docs/deployment.md`: deployment and operational checks.
 - `spec/propamm-v2.md`: propAMM v2 design and the reasons behind it.
@@ -24,12 +25,18 @@ The READMEs are external integration guides. Build, test, CI, release and contri
 and deployment operations in `docs/`.
 
 For changes involving Earn or Veda behavior, consult the canonical
-[`tempoxyz/contracts`](https://github.com/tempoxyz/contracts/) repository and its root
-[`AGENTS.md`](https://github.com/tempoxyz/contracts/blob/main/AGENTS.md) from the current default branch.
+[`tempoxyz/contracts`](https://github.com/tempoxyz/contracts/) repository, its root `AGENTS.md` if present,
+and the [Veda engine guide](https://github.com/tempoxyz/contracts/blob/main/docs/earn/modules/veda.md)
+on the current default branch.
 Earn is not vendored in this repository. Use the current Earn guidance for its accounting and engine
 invariants, but keep propAMM-specific implementation and documentation in this repository.
 
 ## Contract and integration invariants
+
+Single-pair v1 (`DirectPropAMM`) is deprecated. Its implementation and deployment scripts are no longer
+shipped. Use `ManagedDirectPropAMM` for oracle pricing, including a single pair, or v2 for maker-posted
+ladders. References to v1 below describe historical compatibility, not a supported deployment target.
+The buffer helper and rebalance controller also serve managed pools: keep their interfaces and behavior.
 
 Managed access terms: a sponsor is a business administering a per-pair taker allowlist; the owner's
 home list has sponsor ID 0, and registered sponsors use nonzero IDs. The owner admits a sponsor's list
@@ -58,7 +65,7 @@ pool fills; a router calls it as the taker rather than forwarding an underlying 
   `Closed` runs `DirectPropAMM.unpause`'s oracle and anchor checks for that pair; the pool-wide `pause` stops every swap
   and only the owner unpauses, with no oracle check. All mutable pool entry points, including role and access
   administration, share the reentrancy lock so callbacks cannot mutate them. Every owner power is checked
-  against the current owner when it is used. `deniedCount` always equals the number of denied accounts, and a swap reads the deny list only while it is nonzero. Keep `DirectPropAMM` unchanged, and keep
+  against the current owner when it is used. `deniedCount` always equals the number of denied accounts, and a swap reads the deny list only while it is nonzero. Keep the pinned v1 reference unchanged, and keep
   both differentials passing: zero-fee v1 pricing pair by pair (`contracts/test/managed/ManagedDirectPropAMMDifferential.t.sol`) and v2
   access op by op (`contracts/test/managed/ManagedVenueAccessDifferential.t.sol`).
 - Managed pairs support one optional hook, selected only by the owner with
@@ -146,7 +153,7 @@ pool fills; a router calls it as the taker rather than forwarding an underlying 
 ## v2 invariants
 
 propAMM v2 (`contracts/src/v2`; mainnet core deployment recorded in `docs/v2-deployment.md`) is a separate
-system priced by maker-posted ladders, not an oracle; the invariants above cover v1 only. `contracts/src/v2/interfaces` is the v2
+system priced by maker-posted ladders, not an oracle; the invariants above cover oracle-priced pools only. `contracts/src/v2/interfaces` is the v2
 ABI. The deployed implementation and its venue clones are immutable; changed contract behavior requires a new deployment.
 The `contracts/test/v2` suites,
 including the stateful campaign in `contracts/test/v2/invariant`, enforce:
@@ -243,7 +250,7 @@ sequence inside one external call from a helper contract, or it passes vacuously
 ## Zero and one conventions
 
 Storage starts zeroed, a missing record reads as zeros, and a failed or ignored low-level call can decode as zero, so
-zero must never grant anything. Every contract in `contracts/src/` except `DirectPropAMM` (v1, unchanged) follows these rules;
+zero must never grant anything. Contracts in `contracts/src/` follow these rules;
 apply them to anything new, and check `spec/propamm-v2.md` and the `IVenue` NatSpec, which state them too.
 
 1. Enums and result codes: 0 is `None`, unset. Never store it for a live record or return it as an answer, and never
@@ -277,13 +284,20 @@ Deliberate, so don't "fix" them:
 - Per-account entries (v2 and `ManagedDirectPropAMM` members and denials, updaters) clear to 0
   rather than a marker: 0 reads as not listed or not denied, and adding one back creates its slot again.
   Managed fee-policy storage belongs to hooks; an absent pair hook charges no fee and grants no access.
-- `ITIP403Registry.PolicyType` is the precompile's ABI, so `WHITELIST` is 0. Only the v1 deploy scripts' transfer-policy
-  preflights and the mock's tests use it; no contract in `contracts/src` calls TIP-403.
+- `ITIP403Registry.PolicyType` is the precompile's ABI, so `WHITELIST` is 0. Only the managed deploy script's transfer-policy
+  preflight and the mock's tests use it; no contract in `contracts/src` calls TIP-403.
 
 `test_zeroIsNeverAllowed` (`contracts/test/v2/VenueAccessReasons.t.sol`, and its port in
 `contracts/test/managed/ManagedDirectPropAMMAccess.t.sol`) pins rule 1 for `TakerAccess`.
 
 ## Validation
+
+Run `bin/install-test-deps` before the full Forge build or Solidity tests. It initializes the public
+Foundry submodules and checks the historical pool's SHA-256 digest before relocating only
+its relative imports into the ignored `lib/propamm-v1-test/` dependency. A full checkout reads that blob
+locally; a shallow checkout fetches just the file from the pinned public revision. Only tests may import
+it. Never vendor the reference or use it in a deployment. Production builds (`forge build contracts/src`)
+and both SDKs need no v1 reference.
 
 For Rust changes, run `cargo fmt --all -- --check`,
 `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo test --workspace --locked` and
@@ -651,12 +665,12 @@ public, so other workflows read it without credentials.
 ```text
 contracts/src/     contracts and narrow external interfaces
 contracts/test/    unit, fuzz, invariant, live-fork, and Tempo-precompile gas tests
-contracts/script/  deployment, funding, configuration and access operations, and their env examples
+contracts/script/  managed and v2 deployment, configuration and access operations, and their env examples
 sdk/rust/          Rust SDK, examples and contract integration tests
 sdk/ts/            TypeScript SDK, its ABI generator, examples, and unit and Anvil tests
 docs/              integration and deployment documentation
 bin/               equivalence: the Solidity, Rust and TypeScript vector replays on one seed
-lib/               public Foundry dependencies (submodules)
+lib/               public Foundry submodules and the ignored, test-only v1 reference
 ```
 
 ## Documentation and safety

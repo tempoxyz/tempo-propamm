@@ -5,7 +5,7 @@ import { Test, Vm } from "forge-std/Test.sol";
 import { VmSafe } from "forge-std/Vm.sol";
 
 import { ManagedPoolAccess } from "../../script/managed/ManagedPoolAccess.s.sol";
-import { DirectPropAMM } from "../../src/DirectPropAMM.sol";
+import { DirectPropAMM } from "../../../lib/propamm-v1-test/DirectPropAMM.sol";
 import { IPriceOracle } from "../../src/interfaces/IPriceOracle.sol";
 import { PoolFactory } from "../../src/managed/PoolFactory.sol";
 import { ManagedDirectPropAMM } from "../../src/managed/ManagedDirectPropAMM.sol";

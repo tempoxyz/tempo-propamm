@@ -8,12 +8,16 @@ in an issue or pull request.
 ```bash
 git clone https://github.com/tempoxyz/tempo-propamm
 cd tempo-propamm
-git submodule update --init lib/forge-std lib/openzeppelin-contracts
+bin/install-test-deps
 bin/install-solar   # the source-pinned Solar compiler
 ```
 
 You need Foundry v1.8.1, Rust (pinned by `rust-toolchain.toml`) for the Rust SDK and Solar, and Node 24
 for the TypeScript SDK. No credentials or private access are needed.
+
+`bin/install-test-deps` initializes the two public Foundry submodules and prepares a pinned, test-only
+reference for comparisons with deprecated v1. It reads the reference from Git history or, in a shallow
+checkout, from the same public commit on GitHub. The reference is not part of the production build.
 
 ## Before you open a pull request
 

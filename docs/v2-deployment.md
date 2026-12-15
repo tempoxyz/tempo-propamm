@@ -41,9 +41,9 @@ factory/implementation/Settler wiring, the implementation's zero owner and settl
 signature of a digest binding the chain, deployer, starting nonce and contract addresses. Both legacy Registry fields are zero. The deployer retains no role in this v2 core.
 
 Tempo's source verifier returned `exact_match` for all three contracts:
-[Venue](https://contracts.tempo.xyz/verify-ui/jobs/65bacde9-742f-4d31-a7c4-77d67a631ba7),
-[Settler](https://contracts.tempo.xyz/verify-ui/jobs/f60e5484-4e11-4371-ad12-894d3d8881bf), and
-[VenueFactory](https://contracts.tempo.xyz/verify-ui/jobs/da5a3f80-cf6e-430d-97ce-42b0daa8467d).
+[Venue](https://contracts.tempo.xyz/v2/verify/65bacde9-742f-4d31-a7c4-77d67a631ba7),
+[Settler](https://contracts.tempo.xyz/v2/verify/f60e5484-4e11-4371-ad12-894d3d8881bf), and
+[VenueFactory](https://contracts.tempo.xyz/v2/verify/da5a3f80-cf6e-430d-97ce-42b0daa8467d).
 
 ## Core: `contracts/script/v2/DeployV2.s.sol`
 

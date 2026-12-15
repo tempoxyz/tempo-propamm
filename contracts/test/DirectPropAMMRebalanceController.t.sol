@@ -4,7 +4,7 @@ pragma solidity 0.8.30;
 import { Test } from "forge-std/Test.sol";
 import { Ownable } from "@openzeppelin/contracts/access/Ownable.sol";
 
-import { DirectPropAMM } from "../src/DirectPropAMM.sol";
+import { DirectPropAMM } from "../../lib/propamm-v1-test/DirectPropAMM.sol";
 import { IPriceOracle } from "../src/interfaces/IPriceOracle.sol";
 import { ITIP20 } from "../src/interfaces/ITIP20.sol";
 import { DirectPropAMMRebalanceController } from "../src/DirectPropAMMRebalanceController.sol";

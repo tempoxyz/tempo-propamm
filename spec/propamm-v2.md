@@ -1,6 +1,6 @@
 # propAMM v2 — focused spec
 
-Status: implemented on the main branch and audited by Sigma Prime at commit `459ccf7` (all findings resolved; [audits](../audits/)). The new `Registry` discovery sidecar is unaudited and not deployed; it is not covered by that historical audit. The contracts in `contracts/src/v2` and their NatSpec are the reference for exact behaviour; this spec gives the design and the reasons for it, and git history has its amendments. `contracts/src/v2/README.md` is the guide for makers, sponsors and takers, and `contracts/README.md` covers the v1 pools.
+Status: implemented on the main branch and audited by Sigma Prime at commit `459ccf7` (all findings resolved; [audits](../audits/)). The new `Registry` discovery sidecar is unaudited and not deployed; it is not covered by that historical audit. The contracts in `contracts/src/v2` and their NatSpec are the reference for exact behaviour; this spec gives the design and the reasons for it, and git history has its amendments. `contracts/src/v2/README.md` is the guide for makers, sponsors and takers, and `contracts/README.md` covers the oracle-priced managed pools.
 
 ## Goals and non-goals
 
@@ -184,7 +184,7 @@ Most of the per-transaction cost is Tempo's 21k base fee, so batching pairs into
 
 ## 2. Tempo API integration
 
-### What the API does today
+### API assumptions at design time
 
 The API's exchange quote routes and its provider interface:
 
@@ -196,7 +196,7 @@ The API's exchange quote routes and its provider interface:
 
 ### The `propamm` provider
 
-A planned provider, not yet built, configured with a verified `Registry` address (once deployed), or factory-event discovery. The API's existing propAMM provider serves v1 `DirectPropAMM` pools only.
+This design uses factory events or a verified `Registry` (once deployed) to discover v2 venues. The original provider for the deprecated single-pair `DirectPropAMM` used a different interface.
 
 `quote(input)`:
 

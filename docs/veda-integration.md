@@ -5,8 +5,8 @@
 This guide connects Earn, which issues EarnShare, to Veda's BoringVault, which holds the investment assets.
 The VedaEngine is Earn's adapter to that vault; the Teller handles deposits and withdrawals, and the Accountant
 values vault shares. PRIME is the investment token (base); pathUSD is the deposit and payout token (quote).
-`DirectPropAMM` is the single-pair oracle-priced pool; `ManagedDirectPropAMM` holds multiple pairs.
-The [v1 guide](../contracts/README.md) defines their pricing and access controls.
+The [managed pool](../contracts/README.md) holds the pair and controls pricing and access. The vault trades
+as itself. This guide covers Veda's buffer path, not the separate Earn PropAMM engine.
 
 The EarnVault asset, Veda Accountant base, Teller deposit/withdraw asset, and user payout asset are
 all pathUSD. PRIME is a managed asset held only inside the BoringVault. The helper, `DirectPropAMMBufferHelper`, builds the vault's swap calls. A Teller buffer hook is a
@@ -21,7 +21,7 @@ user pathUSD
   -> TellerWithYieldStreaming.bulkDeposit(pathUSD)
   -> BoringVault receives pathUSD and mints raw shares to VedaEngine
   -> Teller deposit buffer hook
-  -> BoringVault.manage(pathUSD approvals + DirectPropAMM exact-input swap)
+  -> BoringVault.manage(pathUSD approvals + managed pool exact-input swap)
   -> BoringVault holds PRIME
   -> EarnVault mints EarnShare to user
 
@@ -30,7 +30,7 @@ EarnVault pulls and burns the user's EarnShare
   -> VedaEngine.redeem(raw BoringVault shares)
   -> TellerWithYieldStreaming.bulkWithdraw(pathUSD)
   -> Teller withdrawal buffer hook
-  -> BoringVault.manage(PRIME approvals + DirectPropAMM exact-output shortfall swap, if needed)
+  -> BoringVault.manage(PRIME approvals + managed pool exact-output shortfall swap, if needed)
   -> BoringVault holds the exact required pathUSD
   -> BoringVault.exit burns raw shares and sends pathUSD to the user
 ```
@@ -42,9 +42,9 @@ check, swap, or final transfer reverts the entire flow, including share minting 
 
 Two independent default-deny layers are active:
 
-- DirectPropAMM allows only the BoringVault as taker and resolved recipient. Users, EarnVault,
-  VedaEngine, Teller, helpers, and deployment wallets cannot call the swap path unless the pool owner
-  explicitly changes the mapping.
+- The managed pair is `Listed`. For vault-only access, admit only the BoringVault across the owner's
+  home list and every enabled sponsor list admitted on that pair. The vault is the taker and receives the
+  output. Do not admit the helper, Teller, EarnVault, VedaEngine or end users on the vault's behalf.
 - EarnShare uses TIP-403, Tempo's token-transfer access control, with a whitelist policy. A user must be a sender,
   recipient, and mint recipient under this policy to receive shares and redeem them.
 
@@ -67,10 +67,8 @@ returns no calls when the BoringVault's existing pathUSD balance already covers 
 | Deposit | clear pathUSD allowance; approve input; exact-input pathUSD→PRIME; clear allowance |
 | Withdraw | subtract existing pathUSD; if a shortfall remains, clear PRIME allowance; approve maximum input; exact-output PRIME→pathUSD for the shortfall; clear allowance |
 
-The helper reads the pool quote in the same transaction. `DirectPropAMM` has no swap fee or curve
-slippage. The helper also supports the multi-pair `ManagedDirectPropAMM`, whose optional pair hook quotes
-the input-token fee. The helper passes the BoringVault address, the account that will
-call the swap—not the helper, Teller, EarnVault or end user. This guide's Earn setup requires zero fees
+The helper quotes the managed pair in the same transaction. The pair's optional hook sets the input fee.
+The helper quotes for the BoringVault, which calls the swap, not the helper, Teller, EarnVault or end user. This guide's Earn setup requires zero fees
 for that vault on that pair, but the helper does not enforce that requirement
 ([Hook fees and vault accounting](#hook-fees-and-vault-accounting)). Its immutable `slippageBps`
 constructor parameter permits additional deviation from the quote in basis points (100 bps = 1%), not a
@@ -85,10 +83,8 @@ requires a new helper and an explicit Teller configuration change.
 
 ## Atomic rounding credit
 
-Token amounts are integers, while the oracle conversion usually is not. Pools deployed from the
-current source retain the discarded fractional value in a ledger keyed by the allowed taker,
-resolved recipient, and customer ID (on a `ManagedDirectPropAMM`, by pair, taker and customer ID,
-`roundingRouteKey(pairIndex, taker, customerId)`: it pays the taker, and credits never mix pairs). For example, if an
+Token amounts are integers, while the oracle conversion usually is not. The pool retains the fractional
+value as a credit keyed by `roundingRouteKey(pairIndex, taker, customerId)`. For example, if an
 exact-input deposit mathematically buys
 `47,550.620...` base atoms, the vault receives `47,550` and its route retains the remainder. An
 inverse exact-output redemption uses that remainder before rounding its required base input, so a
@@ -98,23 +94,17 @@ are never recovered by the inverse trade; a nonzero fee breaks this exact round-
 
 `quoteExactInputFor` and `quoteExactOutputFor` include the current route credit and return the credit
 that would remain after execution. The stateless `quoteExactInput` and `quoteExactOutput` deliberately
-ignore credit so integrations that do not identify a route still receive conservative limits. On a managed
-pool their signatures are `(uint16 pairIndex, address taker, bool baseToQuote, uint256 amount)`; the helper
-passes the BoringVault as `taker` for both. The managed route-aware signatures still take
-`(pairIndex, taker, customerId, baseToQuote, amount)`; only the stateless signatures gained the taker argument.
-Credit cannot cross takers, resolved recipients, or customer IDs. Oracle replacement is restricted
-to the deployed oracle decimal precision because changing that precision would change the credit's
-unit. A new oracle with the same decimals may still be installed while the pool is paused.
-
-This ledger is part of newly deployed pool bytecode. It cannot retrofit an already deployed,
-immutable DirectPropAMM.
+ignore credit so integrations that do not identify a route still receive conservative limits. Their signatures
+take `(pairIndex, taker, baseToQuote, amount)`. The helper passes the BoringVault as `taker`. Route-aware
+quotes add `customerId` after `taker`. Credits never cross pairs, takers or customer IDs. The owner can replace
+the oracle only while the pair is `Closed`, and its precision must stay the same to preserve the credit unit.
 
 ## USDY pool variant
 
 The helper is pair-generic: a dedicated pool may use USDY as its base token and pathUSD as its quote token
 without changing the helper or Teller ABI. Deposits then convert pathUSD to USDY, and withdrawals sell only the
-USDY needed to cover the BoringVault's pathUSD shortfall. Deploy a separate pool and helper for each immutable
-pair; do not share inventory through a helper.
+USDY needed to cover the BoringVault's pathUSD shortfall. Each helper targets one pair and one vault.
+Pairs in the same pool share inventory. Use separate pools when the inventory must be isolated.
 
 For USDY, use `OndoUSDYPriceOracleAdapter` only with an official same-chain Ondo wrapper. It returns the wrapper's
 price and the current block time, and reads nothing behind the wrapper, so Ondo source replacements need no adapter
@@ -138,8 +128,8 @@ integration guidance, consult the Earn project's current documentation; Earn is 
 | `VedaEngine.teller()` | intended `TellerWithYieldStreaming` |
 | `Teller.vault()` | same BoringVault |
 | `Accountant.base()` | pathUSD |
-| DirectProp pool base | PRIME `0x20C00000000000000000000058d0B8b2CFDb358c` |
-| DirectProp pool quote | pathUSD |
+| Managed pair base | PRIME `0x20C00000000000000000000058d0B8b2CFDb358c` |
+| Managed pair quote | pathUSD |
 
 ### Adding propAMM after launch
 
@@ -150,9 +140,9 @@ was deployed without buffer support cannot gain these hooks through configuratio
 For a live integration:
 
 1. Pause deposits and withdrawals for the affected asset.
-2. Deploy and fully configure the propAMM pool, with the BoringVault as both its allowed taker and
-   resolved recipient.
-3. Deploy a new `DirectPropAMMBufferHelper` bound to that pool and the existing BoringVault.
+2. Configure the managed pair and admit the BoringVault as the taker.
+3. Deploy and verify a new `DirectPropAMMBufferHelper` for that pool and BoringVault
+   ([managed-pool setup](#managed-pool-setup)).
 4. Verify that the Teller is authorized to call the BoringVault batch
    `manage(address[],bytes[],uint256[])` function.
 5. From an authorized Veda administration account, call `allowBufferHelper(pathUSD, helper)`, then
@@ -167,59 +157,17 @@ helper does not unset an already selected helper; first set both hooks to zero o
 then disallow the old helper.
 
 Deploy `DirectPropAMMBufferHelper` with the final pool, BoringVault, customer ID, and quote-tolerance
-values, plus `pairIndex` and `sponsorId` (both 0 for a `DirectPropAMM`), using external tooling.
+values, plus the verified `pairIndex` and `sponsorId`, using external tooling.
 The Veda authority must allow and select it for both Teller buffer
 hooks, permit Teller to call the BoringVault batch `manage(address[],bytes[],uint256[])` function,
 and grant VedaEngine permission for Teller `bulkDeposit` and `bulkWithdraw`. Simulate and verify all
 constructor values, permissions, and deployed bytecode before use.
 
-With the DirectProp pool owner, configure the BoringVault—not the helper, Teller, VedaEngine, or
-EarnVault—as both pool taker and recipient. First simulate without sending:
-
-```bash
-export POOL_ADDRESS=0x...        # the DirectPropAMM pool
-export POOL_OWNER_ADDRESS=0x...  # its current owner, whose signer will send
-export TAKER_ADDRESS=0x...       # the BoringVault
-export TAKER_ALLOWED=true
-export RECIPIENT_ADDRESS=0x...   # the same BoringVault
-export RECIPIENT_ALLOWED=true
-
-forge script contracts/script/ConfigurePool.s.sol:ConfigurePool \
-  --network tempo --rpc-url "$TEMPO_RPC_URL" --sender "$POOL_OWNER_ADDRESS"
-```
-
-This is simulation only. After reviewing both requested permissions, send them with the owner's signer and
-Forge's `--broadcast` flag:
-
-```bash
-forge script contracts/script/ConfigurePool.s.sol:ConfigurePool \
-  --network tempo --rpc-url "$TEMPO_RPC_URL" --sender "$POOL_OWNER_ADDRESS" --broadcast \
-  --keystore /absolute/path/to/pool-owner.keystore \
-  --password-file /absolute/path/to/pool-owner.password
-```
-
-Wait for successful mined receipts for both changes, then read the permissions from the chain. A successful
-simulation is not inclusion; these calls are separate transactions, so inspect both if sending is interrupted.
-The recipient permission belongs to the address the pool resolves, not an unresolved payment alias:
-
-```bash
-set -e
-actual_taker=$(cast call "$POOL_ADDRESS" 'takerAllowed(address)(bool)' "$TAKER_ADDRESS" --rpc-url "$TEMPO_RPC_URL")
-resolved_recipient=$(cast call "$POOL_ADDRESS" 'resolveRecipient(address)(address)' "$RECIPIENT_ADDRESS" --rpc-url "$TEMPO_RPC_URL")
-actual_recipient=$(cast call "$POOL_ADDRESS" 'recipientAllowed(address)(bool)' "$resolved_recipient" --rpc-url "$TEMPO_RPC_URL")
-test "$actual_taker" = "$TAKER_ALLOWED"
-test "$actual_recipient" = "$RECIPIENT_ALLOWED"
-```
-
-Do not enable the buffer until these reads match the reviewed values. If the pool is owned by a contract rather
-than the signing account, submit the two calls through that owner's execution mechanism instead, then perform
-the same readback.
-
-### On a `ManagedDirectPropAMM`
+### Managed settlement
 
 A managed pool holds many pairs. Its swaps name the pair and the list that admits the caller (`pairIndex`,
 `sponsorId`) and pay the caller, the BoringVault. The helper detects a managed pool at construction (it answers
-`pair(pairIndex)`) and encodes those swaps instead; one helper serves one pair, whose base the vault holds and whose
+`pair(pairIndex)`) and encodes those swaps; one helper serves one pair, whose base the vault holds and whose
 quote is its asset. On a pool a `PoolFactory` created (`pool.factory()` is nonzero) the helper settles those swaps
 through the factory's default Settler, its immutable `settler()`: the BoringVault approves the Settler, never the
 pool, and calls `Settler.swap(pool, params)` with the same amounts, limits, list, customer ID and oracle bounds. The
@@ -264,15 +212,15 @@ remaining holders from paying another user's costs.
 
 #### Managed-pool setup
 
-1. Admit the BoringVault on the vault's pair: on the pair's home list (`MODE=LIST PAIR_INDEX=<pair> ACCOUNTS=<BoringVault>`
-   with `ManagedPoolAccess.s.sol`, sponsor 0), or on a sponsor's list there, which its admin sends
-   (`MODE=LIST PAIR_INDEX=<pair> SPONSOR_ID=<id> ACCOUNTS=<BoringVault>`), the sponsor switched on and admitted on the
-   pair.
+1. Verify the pool, owner, mined pair index, base, quote and oracle independently. Use the
+   [managed access procedure](deployment.md#managed-pool-access) to simulate and review `MODE=LIST`
+   with `ACCOUNTS=<BoringVault>` and the required pair identity inputs. The owner edits the home list
+   (`SPONSOR_ID=0`); a sponsor admin edits its own list only where enabled and admitted. Confirm the mined
+   membership. Set the pair to `Listed` and verify access while the pool is still paused.
 2. Deploy `DirectPropAMMBufferHelper(pool, BoringVault, customerId, slippageBps, pairIndex, sponsorId)` with that pair
    and sponsor id (0 for the home list). An unknown or removed pair reverts `InvalidPair`; a factory pool whose
    `settler()` is not its factory's `defaultSettler()` still deploys, with the factory's default as the helper's
-   `settler()`. For a `DirectPropAMM` pass 0 for both; anything else reverts `PairIndexUnsupported` or
-   `SponsorIdUnsupported`.
+   `settler()`. Verify that the pool selects it before activating the helper.
 3. Verify `helper.managed()`, `helper.pairIndex()` and `helper.sponsorId()`, the helper's base and quote against
    `pool.pair(pairIndex)`, and that `pool.takerAccess(pairIndex, BoringVault, sponsorId)` reads `Allowed` (1). Any
    other value names the refusal a swap would revert with. On a factory pool also verify
@@ -290,7 +238,7 @@ remaining holders from paying another user's costs.
 
 ## NAV and yield reporting
 
-The DirectProp oracle prices swaps; it does not update the BoringVault share price. Veda's
+The pair's oracle prices swaps; it does not update the BoringVault share price. Veda's
 YieldStreaming Accountant must remain pathUSD-denominated, and its authorized strategist/reporting
 process must mark the vault's PRIME position to pathUSD and post gains or losses. `VedaEngine`
 rejects new deposits when the latest strategist report exceeds its configured `maxRateAge`.
@@ -312,7 +260,7 @@ for the engine's Accountant-rate and measured-payout checks; they do not remove 
   inventory. Monitor both directional anchors; after validating the oracle price independently, the owner can
   call `refreshPriceAnchor(pairIndex, true, expectedPrice, toleranceBps)` on the live pair to restore a stale
   redemption direction. Withdrawals covered by the vault's existing quote balance skip the pool.
-- Deposits consume PRIME from the DirectProp pool and add pathUSD to it.
+- Deposits consume PRIME from the managed pool and add pathUSD to it.
 - Redemptions consume pathUSD from the pool and return PRIME to it.
 - The pool is permissioned inventory, not an LP vault; it must be sized for the largest supported
   atomic deposit and redemption shortfall after available BoringVault pathUSD is considered.
@@ -338,15 +286,15 @@ Keep the live pool paused during preparation; unpause only the fork for rehearsa
 1. Verify the intended Veda release, license, deployed bytecode, RolesAuthority, Teller, Accountant,
    BoringVault, and optional Queue as a single reviewed deployment.
 2. Verify every address and base-asset binding in the table above.
-3. Verify the helper's immutable pool, vault, token pair, customer ID, zero quote tolerance, and for a managed pool
+3. Verify the helper's immutable pool, vault, token pair, customer ID, zero quote tolerance,
    `managed`, `pairIndex`, `sponsorId` and `settler` (on a factory pool the factory's `defaultSettler()` and the
    pool's current `settler()`; zero on a standalone pool). Require no pair hook or verify zero hook fees for the
    vault in both directions, including policy/upgrade authority. Monitor hook selection and policy changes; the helper
    does not enforce zero fees. Reconcile the vault's PRIME and quote balances against Accountant NAV.
 4. Verify both Teller buffer-helper selections and the Teller's BoringVault batch-manage authority.
 5. Verify VedaEngine has only the required Teller bulk capabilities and is bound to the EarnVault.
-6. Verify the BoringVault is the pool's allowed taker and resolved recipient (on a managed pool:
-   `takerAccess(pairIndex, BoringVault, sponsorId) == Allowed`, and the pair is `Listed`).
+6. Verify the pair is `Listed` and `takerAccess(pairIndex, BoringVault, sponsorId) == Allowed`.
+   The vault receives the output; there is no separate recipient permission.
 7. Verify a fresh Accountant report includes the PRIME position and satisfies `maxRateAge`.
 8. Fund deliberately small two-sided pool inventory and rehearse deposit and redemption on a mainnet fork.
 9. Unpause, execute a tiny mainnet pathUSD deposit and full round-trip redemption, and reconcile

@@ -4,7 +4,7 @@ pragma solidity 0.8.30;
 import { StdInvariant } from "forge-std/StdInvariant.sol";
 import { Test } from "forge-std/Test.sol";
 
-import { DirectPropAMM } from "../../src/DirectPropAMM.sol";
+import { DirectPropAMM } from "../../../lib/propamm-v1-test/DirectPropAMM.sol";
 import { DirectPropAMMBufferHelper } from "../../src/DirectPropAMMBufferHelper.sol";
 import { IDirectPropAMM } from "../../src/interfaces/IDirectPropAMM.sol";
 import { ManagedDirectPropAMM } from "../../src/managed/ManagedDirectPropAMM.sol";

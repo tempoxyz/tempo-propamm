@@ -28,10 +28,8 @@ jobs:
         with:
           persist-credentials: false
 
-      # Earn is external integration context, so initialize only the public build
-      # dependencies required for compilation instead of using submodules: recursive.
-      - name: Initialize build submodules
-        run: git submodule update --init lib/forge-std lib/openzeppelin-contracts
+      - name: Install Solidity test dependencies
+        run: bin/install-test-deps
 
       - uses: tempoxyz/gh-actions/actions/setup-foundry@ae362fbb5b5ff1100269c86935b781a09845144e # 2026-12-01T02-58-01Z-ae362fbb
         with:
@@ -67,7 +65,7 @@ jobs:
     name: Test (${{ matrix.suites }})
     runs-on: ${{ vars.DEPOT_ENABLED == 'true' && 'depot-ubuntu-latest-4' || 'ubuntu-latest' }}
     # Together the legs run every suite `forge test --no-match-path 'contracts/test/fork/*'` does, each from a compile
-    # of its own sources only: v1 and the managed pool, the other v2 suites, and V2Invariant, whose single-threaded
+    # of its own sources only: managed and compatibility tests, the other v2 suites, and V2Invariant, whose single-threaded
     # campaign (about 4 minutes) is by far the longest suite, in two halves.
     timeout-minutes: 25
     permissions:
@@ -77,6 +75,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # This required check name also covers comparisons against the frozen v1 reference.
           - suites: v1 and managed
           - suites: v2
           - suites: V2 invariants 1/2
@@ -91,8 +90,8 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Initialize build submodules
-        run: git submodule update --init lib/forge-std lib/openzeppelin-contracts
+      - name: Install Solidity test dependencies
+        run: bin/install-test-deps
 
       - uses: tempoxyz/gh-actions/actions/setup-foundry@ae362fbb5b5ff1100269c86935b781a09845144e # 2026-12-01T02-58-01Z-ae362fbb
         with:
@@ -106,7 +105,7 @@ jobs:
       # `forge build --sizes` can populate a source-only cache that causes a
       # subsequent test command to omit invariant artifacts. This job starts
       # from a clean checkout, and `--force` keeps that guarantee explicit.
-      - name: Test v1 and the managed pool
+      - name: Test managed pools and legacy compatibility
         if: matrix.suites == 'v1 and managed'
         run: forge test --force -vvv --no-match-path 'contracts/test/{fork,v2}/**'
 
@@ -161,8 +160,8 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Initialize build submodules
-        run: git submodule update --init lib/forge-std lib/openzeppelin-contracts
+      - name: Install Solidity test dependencies
+        run: bin/install-test-deps
 
       - uses: tempoxyz/gh-actions/actions/setup-foundry@ae362fbb5b5ff1100269c86935b781a09845144e # 2026-12-01T02-58-01Z-ae362fbb
         with:
@@ -177,8 +176,8 @@ jobs:
       # use the TIP-1022 address registry and TIP-20 factory tokens there instead of mocks, and a withdrawal to a
       # registered virtual address must revert with nothing moved. The gas bounds behind the README's gas tables
       # (contracts/test/fork/managed/ManagedDirectPropAMMGas.t.sol and contracts/test/fork/VenueAccessGas.t.sol) run only here, on
-      # Tempo's gas schedule, as do v2's venue access suites and the suite that holds MockTIP403Registry, which the
-      # v1 par pool deploy script's tests use, to the TIP-403 precompile. The two groups run as separate jobs.
+      # Tempo's gas schedule, as do v2's venue access suites and the suite that checks MockTIP403Registry against
+      # the TIP-403 precompile. The two groups run as separate jobs.
       - name: Test managed pools on Tempo precompiles
         if: matrix.suites == 'managed'
         run: forge test -vvv --network tempo --match-path 'contracts/test/{managed/**,fork/managed/**}'
@@ -204,8 +203,8 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Initialize build submodules
-        run: git submodule update --init lib/forge-std lib/openzeppelin-contracts
+      - name: Install Solidity test dependencies
+        run: bin/install-test-deps
 
       - uses: tempoxyz/gh-actions/actions/setup-foundry@ae362fbb5b5ff1100269c86935b781a09845144e # 2026-12-01T02-58-01Z-ae362fbb
         with:
@@ -458,8 +457,8 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Initialize build submodules
-        run: git submodule update --init lib/forge-std lib/openzeppelin-contracts
+      - name: Install Solidity test dependencies
+        run: bin/install-test-deps
 
       - uses: tempoxyz/gh-actions/actions/setup-foundry@ae362fbb5b5ff1100269c86935b781a09845144e # 2026-12-01T02-58-01Z-ae362fbb
         with:
@@ -503,8 +502,8 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Initialize build submodules
-        run: git submodule update --init lib/forge-std lib/openzeppelin-contracts
+      - name: Install Solidity test dependencies
+        run: bin/install-test-deps
 
       - uses: tempoxyz/gh-actions/actions/setup-foundry@ae362fbb5b5ff1100269c86935b781a09845144e # 2026-12-01T02-58-01Z-ae362fbb
         with:

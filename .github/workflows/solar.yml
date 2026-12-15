@@ -44,8 +44,8 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Initialize build submodules
-        run: git submodule update --init lib/forge-std lib/openzeppelin-contracts
+      - name: Install Solidity test dependencies
+        run: bin/install-test-deps
 
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
