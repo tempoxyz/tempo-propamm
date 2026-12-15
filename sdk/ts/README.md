@@ -6,10 +6,10 @@ typed actions with the role each needs, simulation and gas, and revert decoding.
 and local quotes. It builds no Settler swap or token approval: see the contracts guide's
 [Swapping](https://github.com/tempoxyz/tempo-propamm/blob/main/contracts/src/v2/README.md#swapping-taker-or-router).
 
-`ManagedDirectPropAMM`, v1's multi-pair oracle-priced pool, has optional pair hooks (callbacks for fee
+`ManagedDirectPropAMM`, the multi-pair oracle-priced pool, has optional pair hooks (callbacks for fee
 policy and swap notifications). They are a separate API; this v2 SDK's `VenueHookFlags` and
-`Actions.venue.setPairHook` do not configure them. Managed v1 has no built-in taker-fee table; see the
-[v1 hook guide](https://github.com/tempoxyz/tempo-propamm/blob/main/contracts/README.md#pair-hooks-and-fees).
+`Actions.venue.setPairHook` do not configure them. Managed pools have no built-in taker-fee table; see the
+[managed hook guide](https://github.com/tempoxyz/tempo-propamm/blob/main/contracts/README.md#pair-hooks-and-fees).
 The v2 hook API and SDK behavior are unchanged.
 
 It is built on [viem](https://viem.sh) and follows `viem/tempo`'s action conventions. It reads no keys or environment

@@ -68,9 +68,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - suites: v1 and managed
+          - suites: managed and compatibility
             exclude: 'contracts/test/{fork,invariant,managed/invariant,v2}/**'
-          - suites: v1 invariants
+          - suites: buffer helper invariants
             path: 'contracts/test/invariant/**'
           - suites: managed invariants
             path: 'contracts/test/managed/invariant/**'
@@ -94,8 +94,8 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Initialize build submodules
-        run: git submodule update --init lib/forge-std lib/openzeppelin-contracts
+      - name: Install Solidity test dependencies
+        run: bin/install-test-deps
 
       - uses: tempoxyz/gh-actions/actions/setup-foundry@ae362fbb5b5ff1100269c86935b781a09845144e # 2026-12-01T02-58-01Z-ae362fbb
         with:
@@ -121,7 +121,7 @@ jobs:
           if [[ -n "$TEST_EXCLUDE" ]]; then args+=(--no-match-path "$TEST_EXCLUDE"); fi
           if [[ -n "$TEST_NETWORK" ]]; then args+=(--network "$TEST_NETWORK"); fi
           {
-            printf 'Reproduce with\n\n```bash\nbin/install-solar\nFOUNDRY_PROFILE=audit forge test'
+            printf 'Reproduce with\n\n```bash\nbin/install-test-deps\nbin/install-solar\nFOUNDRY_PROFILE=audit forge test'
             printf ' %q' "${args[@]}"
             printf '\n```\n'
           } | tee -a "$GITHUB_STEP_SUMMARY"

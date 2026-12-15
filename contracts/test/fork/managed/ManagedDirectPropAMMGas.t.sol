@@ -6,7 +6,7 @@ using TestFeeHookLib for ManagedDirectPropAMM;
 
 import { Test, Vm, console } from "forge-std/Test.sol";
 
-import { DirectPropAMM } from "../../../src/DirectPropAMM.sol";
+import { DirectPropAMM } from "../../../../lib/propamm-v1-test/DirectPropAMM.sol";
 import { ManagedDirectPropAMM } from "../../../src/managed/ManagedDirectPropAMM.sol";
 import { IManagedDirectPropAMM } from "../../../src/managed/interfaces/IManagedDirectPropAMM.sol";
 import { MockOracle } from "../../mocks/MockOracle.sol";

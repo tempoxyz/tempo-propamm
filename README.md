@@ -1,14 +1,19 @@
 # propAMM
 
-Market makers use propAMM to trade their own inventory on Tempo. They choose who can trade. Prices come
-from an oracle (v1) or from bid and ask ladders the maker posts (v2). There are no LP shares or public deposits.
+Market makers use propAMM to trade their own inventory on Tempo. They choose who can trade and how to price
+swaps: use an oracle with **Oracle Managed propAMM**, or post bid and ask ladders with **propAMM v2**.
+There are no LP shares or public deposits.
+
+> **Deprecated: propAMM v1 (`DirectPropAMM`).** The single-pair contract and its deployment scripts have been
+> removed. For oracle pricing, [use a managed pool](contracts/README.md#migrating-from-v1), even for one pair.
+> Existing deployments are unchanged. See the
+> [historical source and guide](https://github.com/tempoxyz/tempo-propamm/tree/11667a9844fd72aa32a1fc8a3163e074b7721a76/contracts).
 
 ## Choose a contract
 
 | Contract and guide | Pricing and inventory | Where to swap |
 | --- | --- | --- |
-| [Managed v1 · `ManagedDirectPropAMM`](contracts/src/managed/README.md) | One oracle per pair. Pairs share inventory. An optional [fee hook](contracts/src/managed/README.md#optional-hooks-and-fees) sets the input fee rate (0% by default, 10% maximum). | Call the pool directly or, for a factory pool, use the managed Settler's `swap(pool, params)`. |
-| [Direct v1 · `DirectPropAMM`](contracts/README.md#swap-lifecycle) | One pair per pool, priced at the oracle mid with no swap fee. | Call the pool directly. Both the taker and the resolved recipient must be allowed. |
+| [Oracle Managed · `ManagedDirectPropAMM`](contracts/src/managed/README.md) | One oracle per pair. Pairs share inventory. An optional [fee hook](contracts/src/managed/README.md#optional-hooks-and-fees) sets the input fee rate (0% by default, 10% maximum). | Call the pool directly or, for a factory pool, use the managed Settler's `swap(pool, params)`. |
 | [v2 · `Venue`](contracts/src/v2/README.md) | The maker posts a price ladder for each side of each pair. Fills consume depth until the maker refills it. | Use the v2 Settler's `swapExactIn` or `swapExactOut`. |
 
 Each managed or v2 pair starts `Closed` (no trading). On a `Listed` pair, the taker must belong to the list
@@ -17,13 +22,13 @@ An `Open` pair requires no listing. A pool-wide or venue-wide denial overrides b
 
 ## Deployments
 
-The managed v1 and v2 cores are deployed on Tempo mainnet. Both are immutable.
+The managed and v2 cores are deployed on Tempo mainnet. Both are immutable.
 See [Sigma Prime's reports](#security) for the scope of each review.
 
-**Makers:** call `PoolFactory.createPool(owner, salt)` for managed v1 or `VenueFactory.createVenue(owner, salt)`
-for v2. Fund the returned address, not the implementation. Deploy single-pair `DirectPropAMM` pools separately.
+**Makers:** call `PoolFactory.createPool(owner, salt)` for a managed pool or `VenueFactory.createVenue(owner, salt)`
+for v2. Fund the returned address, not the implementation.
 
-**Takers:** managed v1 and v2 use different Settlers. Before approving one, check that the pool's or venue's
+**Takers:** managed pools and v2 venues use different Settlers. Before approving one, check that the pool's or venue's
 `settler()` matches the address you trust for that system and network. Owners can change it. For direct pool
 swaps, approve the pool instead.
 
@@ -61,15 +66,13 @@ source ([JSON manifest](deployments/tempo-moderato/managed-core.json)). The
 
 ## Guides by role
 
-- **Makers and owners:** [create and fund a managed pool](contracts/src/managed/README.md#create-and-fund-a-pool),
-  [manage a single-pair pool](contracts/README.md#roles-and-permissions) or
+- **Makers and owners:** [create and fund a managed pool](contracts/src/managed/README.md#create-and-fund-a-pool) or
   [set up a v2 venue](contracts/src/v2/README.md#setting-up-a-venue-maker).
 - **Updaters:** [post v2 quotes](contracts/src/v2/README.md#quoting-updater) with the [SDKs](#sdks).
-- **Takers:** [swap on a managed pool](contracts/src/managed/README.md#for-takers),
-  [call a single-pair pool](contracts/README.md#swap-lifecycle) or
+- **Takers:** [swap on a managed pool](contracts/src/managed/README.md#for-takers) or
   [swap on a v2 venue](contracts/src/v2/README.md#swapping-taker-or-router). In one batch, approve the exact
   or maximum input, swap and clear any unused allowance. See
-  [v1 approvals](contracts/README.md#taker-approvals-and-tempo-access-keys) and
+  [managed pool approvals](contracts/README.md#taker-approvals-and-tempo-access-keys) and
   [v2 approvals](contracts/src/v2/README.md#approvals-and-access-keys).
 - **Routers:** discover pools and venues through the factories' `PoolCreated` and `VenueCreated` events. The
   [optional v2 Registry](contracts/src/v2/README.md#optional-venue-registry-not-deployed) is not deployed.
@@ -78,13 +81,13 @@ source ([JSON manifest](deployments/tempo-moderato/managed-core.json)). The
 - **Sponsors:** manage taker lists on [managed pairs](contracts/src/managed/README.md#for-sponsors) or
   [v2 pairs](contracts/src/v2/README.md#onboarding-users-sponsor). The
   [Tempo API](https://tempo.com/developers/docs/api/propamms) also lets you read access and prepare changes.
-- **Vault integrators:** see the [Veda buffer for v1 pools](docs/veda-integration.md).
+- **Vault integrators:** see the [Veda buffer for managed pools](docs/veda-integration.md).
 
 ## SDKs
 
 Both SDKs support makers, owners and sponsors on **v2 venues only**. They share pricing test vectors with the
 contracts. Supply your own verified factory and venue addresses. For oracle-priced pools, use the
-[v1](contracts/README.md) or [managed](contracts/src/managed/README.md) guide.
+[managed integration guide](contracts/src/managed/README.md).
 
 | SDK | Install | Quick start |
 | --- | --- | --- |
@@ -106,8 +109,8 @@ summarizes the review. Routers, hook implementations and vault peripherals were 
 [November 2026 report (v1.0)](audits/2026-11-sigma-prime-managed-propamm-v1.0.pdf).
 
 Sigma Prime's [PropAMM & Earn review (v2.0, August 2026)](audits/2026-08-sigma-prime-propamm-earn-v2.0.pdf)
-covered `DirectPropAMM`, its buffer helper, `OndoUSDYPriceOracleAdapter` and `ChainlinkPriceOracleAdapter`, along
-with Earn's Veda integration. All four findings are resolved. The review does not cover later changes.
+covered the deprecated `DirectPropAMM`, its buffer helper, `OndoUSDYPriceOracleAdapter` and
+`ChainlinkPriceOracleAdapter`, along with Earn's Veda integration. All four findings are resolved. The review does not cover later changes.
 [tempoxyz/contracts](https://github.com/tempoxyz/contracts/blob/main/docs/audits.md) tracks Earn's audit coverage.
 The rebalance controller, the other oracle adapters and `Registry` are unaudited.
 

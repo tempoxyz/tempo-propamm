@@ -18,8 +18,9 @@ Keep the report confidential until we have confirmed a fix and agreed on disclos
 
 In scope:
 
-- the contracts in [`contracts/src/`](contracts/src/): `DirectPropAMM`, managed propAMM
-  ([`contracts/src/managed/`](contracts/src/managed/)) and propAMM v2 ([`contracts/src/v2/`](contracts/src/v2/));
+- the contracts in [`contracts/src/`](contracts/src/), including [Oracle Managed propAMM](contracts/src/managed/),
+  [propAMM v2](contracts/src/v2/), adapters and helpers, as well as existing deployments of the
+  deprecated single-pair `DirectPropAMM`;
 - the Rust and TypeScript SDKs in [`sdk/`](sdk/); and
 - the deployment and configuration scripts in [`contracts/script/`](contracts/script/).
 

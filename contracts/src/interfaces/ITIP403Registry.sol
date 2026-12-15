@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.30;
 
-/// @notice The subset of the TIP-403 policy registry precompile that `contracts/script/DeployParPool.s.sol` calls to
+/// @notice The subset of the TIP-403 policy registry precompile that `contracts/script/managed/DeployManagedPool.s.sol` calls to
 /// preflight the pair tokens' transfer policies (`isAuthorizedSender`, `isAuthorizedRecipient`), plus the calls
 /// `MockTIP403Registry` implements and `contracts/test/v2/MockFidelity.t.sol` holds to the precompile. No contract in
 /// `contracts/src` calls a TIP-403 registry: `ManagedDirectPropAMM` keeps v2 `Venue`'s access in its own storage, and

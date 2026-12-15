@@ -4,7 +4,7 @@ pragma solidity 0.8.30;
 import { IPriceOracle } from "./interfaces/IPriceOracle.sol";
 
 /// @notice Reporter-fed price oracle with monotonic source timestamps and two-step ownership.
-/// @dev The pool independently enforces freshness through DirectPropAMM.maxOracleAge().
+/// @dev The managed pool independently enforces each pair's maximum oracle age.
 contract PushPriceOracle is IPriceOracle {
     error FutureTimestamp(uint256 supplied, uint256 currentTime);
     error InvalidAddress();

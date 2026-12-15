@@ -1,0 +1,25 @@
+#!/bin/sh
+# Test dependencies only. Production contracts and the SDKs do not import the retired single-pair pool.
+set -eu
+cd "$(dirname "$0")/.."
+git submodule update --init lib/forge-std lib/openzeppelin-contracts
+
+# Keep the managed pricing differential and compatibility tests against the last published v1 implementation.
+# Full clones already have the blob. Shallow CI checkouts fetch only that file, never a moving branch.
+rev=11667a9844fd72aa32a1fc8a3163e074b7721a76
+source=contracts/src/DirectPropAMM.sol
+dir=lib/propamm-v1-test
+mkdir -p "$dir"
+tmp=$(mktemp -d "$dir/.reference.XXXXXX")
+trap 'rm -rf "$tmp"' EXIT
+if ! git cat-file blob "$rev:$source" > "$tmp/source" 2>/dev/null; then
+  curl -fsSL --retry 3 --max-time 30 "https://raw.githubusercontent.com/tempoxyz/tempo-propamm/$rev/$source" -o "$tmp/source"
+fi
+sha256=81ba27bd8b1cda3bab928727cd8dcddcd5e056095b332e9ee4718bab9603e1e4
+if ! printf '%s  %s\n' "$sha256" "$tmp/source" | shasum -a 256 -c - >/dev/null; then
+  echo "Unexpected DirectPropAMM reference for $rev" >&2
+  exit 1
+fi
+# Only relocate relative imports. Tests and the reference must use the same Solidity interface types.
+sed 's|from "\./interfaces/|from "../../contracts/src/interfaces/|' "$tmp/source" > "$tmp/reference"
+mv "$tmp/reference" "$dir/DirectPropAMM.sol"

@@ -5,7 +5,7 @@ import { Test } from "forge-std/Test.sol";
 
 import { Chainlink18To8PriceOracleAdapter } from "../src/Chainlink18To8PriceOracleAdapter.sol";
 import { ChainlinkPriceOracleAdapter } from "../src/ChainlinkPriceOracleAdapter.sol";
-import { DirectPropAMM } from "../src/DirectPropAMM.sol";
+import { DirectPropAMM } from "../../lib/propamm-v1-test/DirectPropAMM.sol";
 import { IAggregatorV3 } from "../src/interfaces/IAggregatorV3.sol";
 import { MockAggregatorV3 } from "./ChainlinkPriceOracleAdapter.t.sol";
 import { MockAddressRegistry } from "./mocks/MockAddressRegistry.sol";

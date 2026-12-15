@@ -3,7 +3,7 @@ pragma solidity 0.8.30;
 
 import { Test } from "forge-std/Test.sol";
 import { Chainlink18To8PriceOracleAdapter } from "../../src/Chainlink18To8PriceOracleAdapter.sol";
-import { DirectPropAMM } from "../../src/DirectPropAMM.sol";
+import { DirectPropAMM } from "../../../lib/propamm-v1-test/DirectPropAMM.sol";
 import { IAggregatorV3 } from "../../src/interfaces/IAggregatorV3.sol";
 
 /// @notice Mechanical compatibility only; does not certify the feed's economic denomination.

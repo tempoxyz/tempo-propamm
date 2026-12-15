@@ -1,23 +1,32 @@
-# propAMM v1
+# Oracle Managed propAMM
 
-propAMM v1 pools trade a maker's inventory at an oracle price on Tempo. Inventory limits the size of a swap,
-not its price. Pools have no bonding curve, issue no liquidity shares and accept no public deposits.
+`ManagedDirectPropAMM` trades a market maker's inventory at an oracle price on Tempo. Pairs share inventory
+but have separate oracles, price guards, access lists and optional fee hooks. A pool can serve just one pair.
+For maker-posted price ladders, see [propAMM v2](src/v2/README.md).
 
-- **`DirectPropAMM`** is a standalone, single-pair pool with no spread or swap fee. The owner allows takers
-  and recipients separately.
-- **[`ManagedDirectPropAMM`](src/managed/README.md)** shares inventory across pairs, each with its own oracle,
-  access mode, sponsor lists and optional fee hook. The owner can deploy a standalone pool or create one
-  through `PoolFactory`.
+Start with the [integration guide](src/managed/README.md) for contract addresses on Tempo mainnet and
+Moderato and instructions for makers, sponsors, takers and routers. This reference covers pricing, access,
+gas and optional helpers. See the [deployment runbook](../docs/deployment.md) for operations.
 
-> **Deployments:** The managed core is deployed on [Tempo mainnet and Moderato](src/managed/README.md#deployments).
-> The earlier Moderato demo used pair-wide fees. Its pools are immutable and do not support the current hooks
-> or [managed Settler](src/managed/README.md#execute-a-swap). The factory does not create `DirectPropAMM` pools.
+## Migrating from v1
 
-Sigma Prime reviewed the managed core at `0569025`, excluding hook implementations and routers. Its separate
-PropAMM & Earn review covered `DirectPropAMM` and its buffer helper. See the [audit reports](../audits/).
+**The single-pair `DirectPropAMM` (v1) is deprecated.** Its implementation and deployment scripts have been
+removed. Existing pools do not upgrade in place. For an existing deployment, refer to the
+[historical guide](https://github.com/tempoxyz/tempo-propamm/blob/11667a9844fd72aa32a1fc8a3163e074b7721a76/contracts/README.md)
+and the exact revision used for that deployment.
 
-For maker-posted price ladders instead of oracle pricing, see the [v2 guide](src/v2/README.md).
-Deployment and operations are in [`docs/deployment.md`](../docs/deployment.md).
+The [buffer helper](#optional-veda-buffer) and [rebalance controller](#directpropammrebalancecontroller)
+also work with managed pools. Their `DirectPropAMM` name prefix and the narrow `IDirectPropAMM` interface
+remain for compatibility. They are not pool implementations.
+
+1. [Create a managed pool](src/managed/README.md#create-and-fund-a-pool) and add the pair. Verify its tokens,
+   oracle, freshness and deviation limits. Leave the hook unset for zero fees.
+2. Recreate access for the actual callers. Managed swaps pay the caller, not a separate recipient. On a
+   `Listed` pair the caller must be on the selected list. A router trades as itself.
+3. Update integrations to pass `pairIndex` and `sponsorId`. Replace helpers bound to the old pool. Reconcile
+   inventory and rounding credits separately: balances, approvals, lists and credits do not carry over.
+4. Test both swap directions and exact-input and exact-output limits before switching traffic. Check the
+   [approval target](#taker-approvals-and-tempo-access-keys) and clear obsolete allowances.
 
 ## At a glance
 
@@ -25,20 +34,20 @@ Deployment and operations are in [`docs/deployment.md`](../docs/deployment.md).
 | --- | --- |
 | Market model | Owner-funded bilateral inventory |
 | Pricing | One oracle mid-price; no curve price impact |
-| Spread and fees | No oracle spread. `DirectPropAMM`: no fee. `ManagedDirectPropAMM`: optional hook-quoted input fee, no hook means zero, at most 10% |
+| Spread and fees | No oracle spread. Optional hook-quoted input fee; 0% by default, capped at 10% |
 | Trade directions | Base to quote and quote to base |
 | Order types | Exact input and exact output |
-| Access | `DirectPropAMM`: taker and resolved-recipient allowlists. `ManagedDirectPropAMM`: per-pair modes, home and sponsor lists, and a deny list |
+| Access | Per-pair modes, home and sponsor lists, and a pool-wide deny list |
 | Inventory limit | Available pool balance only |
 | Oracle controls | Positive price, effective-timestamp freshness, future-time rejection, and a directional deviation guard |
 | Quote binding | Caller deadline, per-swap oracle-price tolerance (`0` is exact), and minimum effective timestamp |
-| Emergency control | `DirectPropAMM`: guardian or owner pauses. Managed pool: owner alone pauses and closes pairs. Only the owner unpauses |
+| Emergency control | Only the owner can pause, close pairs or reopen trading |
 | Upgradeability | None. Both standalone pools and factory-created clones are immutable. |
 
 ## How pricing works
 
-The oracle returns `P`, the number of quote tokens per base token, with `oracleDecimals` decimals. Each pool (each
-pair, on `ManagedDirectPropAMM`) derives:
+The oracle returns `P`, the number of quote tokens per base token, with `oracleDecimals` decimals. Each pair
+derives:
 
 ```text
 priceScale = 10 ** (baseDecimals + oracleDecimals - quoteDecimals)
@@ -62,12 +71,7 @@ equality. The amount limit stays the final bound on what the taker pays or recei
 
 ### Rounding credit
 
-Sub-atomic value lost to integer rounding is carried as a credit on the swap's route, keyed by:
-
-| Pool | Route |
-| --- | --- |
-| `DirectPropAMM` | `(taker, resolved recipient, customerId)` |
-| `ManagedDirectPropAMM` | `(pairIndex, taker, customerId)` |
+Sub-atomic value lost to rounding is carried as a credit on the route `(pairIndex, taker, customerId)`.
 
 `customerId` is a nonzero `bytes32` label supplied by the caller, for example for a customer or subaccount.
 It is not an onchain customer record, identity proof, secret or authorization. Reusing a label for the same
@@ -80,15 +84,13 @@ credit; `quoteExactInput` and `quoteExactOutput` ignore credit and are conservat
 
 ### What pricing does not do
 
-There is no inventory skew, size tier or curve slippage. `DirectPropAMM` has no bid/ask spread or swap fee;
-managed pairs apply the hook-quoted input fee before oracle conversion. `maxPriceDeviationBps` is a circuit
-breaker, not a spread.
+There is no inventory skew, size tier or curve slippage. The pool applies any hook-quoted input fee
+before oracle conversion. `maxPriceDeviationBps` is a circuit breaker, not a spread.
 
 ## How inventory works
 
 - Inventory is the pool's token balance. The owner adds to it with `fund(token, amount, memo)`, paused or not.
-- `DirectPropAMM`'s owner withdraws only while the pool is paused. `ManagedDirectPropAMM`'s owner withdraws at any
-  time ([Withdrawals](#withdrawals)).
+- The owner can [withdraw](#withdrawals) at any time.
 - A trade that needs more output than the pool holds reverts in full (`InsufficientInventory`); there are no partial
   fills.
 - Every transfer must move exactly the requested amount, so fee-on-transfer and redirected-output behaviour is rejected
@@ -99,37 +101,16 @@ With no spread or per-trade limit, oracle quality and inventory sizing are the m
 
 ## Swap lifecycle
 
-`DirectPropAMM`'s swaps:
-
-```text
-swapExactInput(baseToQuote, amountIn, minAmountOut, recipient, customerId, tradeId, deadline,
-               expectedOraclePrice, oraclePriceToleranceBps, minimumOracleUpdatedAt)
-swapExactOutput(baseToQuote, amountOut, maxAmountIn, recipient, customerId, tradeId, deadline,
-                expectedOraclePrice, oraclePriceToleranceBps, minimumOracleUpdatedAt)
-```
-
-Quote first with `quoteExactInputFor(taker, recipient, customerId, baseToQuote, amountIn)` or `quoteExactOutputFor`,
-and pass its `price` and `updatedAt` as `expectedOraclePrice` and `minimumOracleUpdatedAt`. Quotes check neither access
-nor the pause. A swap then:
-
-1. Requires the pool to be active (else `Paused`) and `deadline` not to have passed (else `DeadlineExpired`).
-2. Requires `msg.sender` to be an allowed taker and `customerId` to be nonzero, resolves `recipient` through Tempo's
-   TIP-1022 address registry, and requires the resolved address to be allowed and not the pool.
-3. Requires a nonzero amount.
-4. Reads a positive, non-future oracle price no older than `maxOracleAge` and within `maxPriceDeviationBps` of that
-   direction's anchor.
-5. Requires the price to be within `oraclePriceToleranceBps` of `expectedOraclePrice`, and its effective timestamp to be
-   at least `minimumOracleUpdatedAt`.
-6. Calculates the exact input or output with the route's credit and enforces `minAmountOut` or `maxAmountIn`.
-7. Stores the route's new credit and moves only that direction's anchor to the price.
-8. Pulls the input from `msg.sender`, pays the output, and checks the exact balance deltas on the pool and the resolved
-   recipient.
-9. Emits `RoundingCreditUpdated` and `TradeExecuted`.
+1. [Quote for the actual taker](#swaps-and-quotes), including the route's credit. Bind the swap to the quote's
+   raw oracle price, tolerance and minimum timestamp. Set a deadline and a fee-inclusive amount limit.
+2. Check the caller's access, the pool's pause state and available output inventory. Simulate the whole trade.
+3. Call the pool directly or use the [factory's Settler](#managed-factory-and-settlement). The pool checks the
+   deadline, access, customer ID, amount, oracle and amount limit. It updates credit and the direction's price
+   anchor and pays the taker. If any step fails the transaction reverts.
 
 The input transfer carries the memo `keccak256(abi.encode("SWAP_IN", customerId, tradeId))` and the output
-transfer `keccak256(abi.encode("SWAP_OUT", customerId, tradeId))`. Swaps, `fund` and `withdraw` share one
-transient reentrancy lock. `ManagedDirectPropAMM` uses its own access check in step 2, fee-inclusive math and
-limits in step 6, and an additional event when a nonzero fee is charged ([Swaps and quotes](#swaps-and-quotes)).
+transfer `keccak256(abi.encode("SWAP_OUT", customerId, tradeId))`. Swaps, `fund` and `withdraw` share a
+transient reentrancy lock.
 
 ## Taker approvals and Tempo access keys
 
@@ -145,14 +126,13 @@ limits and clear any unused allowance in the same batch. The Settler accepts onl
 
 Never leave a standing allowance on an account that has access keys. Tempo charges an access key's spending limit
 when the key approves, not when the pool or Settler pulls the tokens. A standing allowance, such as one the root
-key granted earlier, can let a key with permission to call the swap spend past its limit: on `DirectPropAMM` to any
-allowlisted recipient, on `ManagedDirectPropAMM` to the account, from where the key can move the output under that
-token's own limit. Tempo accepts this for every allowance-based contract, so the pools don't check the signing key.
+key granted earlier, can let a key with permission to call the swap spend past its limit. The output goes to
+the calling account, where the key can move it under the output token's own limit.
 
 ## Oracle model
 
-A pool accepts any `IPriceOracle`: `decimals()`, and `latestPrice()` returning a price and its effective timestamp. The
-decimals are fixed for the pool's life, and a replacement oracle must match them (`OracleDecimalsChanged`). This
+Each pair accepts an `IPriceOracle`: `decimals()`, and `latestPrice()` returning a price and its effective timestamp. The
+decimals are fixed for the pair's life, and a replacement oracle must match them (`OracleDecimalsChanged`). This
 repository includes:
 
 | Oracle | Behaviour |
@@ -169,14 +149,13 @@ deviation and amount checks still apply, and the deadline stops an old transacti
 
 Each direction has its own rolling price anchor. A successful trade advances only its direction's anchor, and a price
 outside `maxPriceDeviationBps` of it reverts (`PriceDeviationExceeded`). Anchors start at zero and are set from the
-oracle when the pool first unpauses (`DirectPropAMM`) or the pair first leaves `Closed` (`ManagedDirectPropAMM`). The
-owner changes the oracle, freshness limit or deviation limit, and can deliberately reset an anchor, only while the pool
-is paused (`DirectPropAMM`) or the pair is `Closed` (`ManagedDirectPropAMM`).
+oracle when the pair first leaves `Closed`. Oracle and risk settings and `resetPriceAnchor` can change only
+while the pair is `Closed`. For a bounded refresh without closing the pair, see [Closing and pausing](#closing-and-pausing).
 
 The deviation guard is a jump and operator-error circuit breaker, not an independent price oracle. A compromised
 reporter and a party able to cause trades can move an anchor through repeated in-band steps. Production operation
 therefore needs independent source validation, reporter monitoring, a short freshness limit suited to the source, and a
-pool owner ready to pause (or its guardian on `DirectPropAMM`).
+pool owner ready to pause or close the affected pair.
 
 An oracle that prices in USD assumes the quote token is worth 1 USD. No pool checks that peg, so monitor it.
 
@@ -195,9 +174,8 @@ swap's quoted-price binding bound a wrong or overridden Ondo price. The price ca
 zero price tolerance executes only in the block it was read in. The buffer helper quotes and swaps in one transaction;
 an outside taker quoting off chain needs a tolerance of at least 1 bp.
 
-If an idle direction drifts past its deviation limit, the owner can pause `DirectPropAMM` and call
-`resetPriceAnchor`. On a managed pool, a reset requires the pair to be `Closed`, not just a paused pool. The owner
-can also [refresh the anchor on a live pair](#closing-and-pausing) within an explicit price bound.
+If an idle direction drifts past its deviation limit, the owner can [refresh the anchor](#closing-and-pausing)
+within an explicit price bound, or close the pair and call `resetPriceAnchor`. Pausing alone does not allow a reset.
 
 The adapter must read a wrapper on its own chain: a Tempo contract can't read Ondo's Ethereum wrapper.
 [`TempoMainnet.sol`](src/TempoMainnet.sol) pins Tempo mainnet's USDY token and USDY oracle wrapper; verify both against
@@ -205,49 +183,28 @@ Ondo's documentation before deploying.
 
 ## Roles and permissions
 
-| Role | `DirectPropAMM` | `ManagedDirectPropAMM` |
-| --- | --- | --- |
-| Owner | Fund; withdraw while paused; taker and recipient allowlists; guardian; oracle and risk settings and anchor resets while paused; pause and unpause; ownership transfer | Fund; withdraw at any time; select the Settler; add and remove pairs; set pair modes; home lists; register, reset, switch on or off, and admit or remove sponsors; deny and lift denials; a pair's hook, oracle and risk settings and anchor resets while it is `Closed`; bounded anchor refreshes on a live pair; close pairs; pause and unpause; ownership transfer |
-| Guardian | Pause | No guardian role |
-| Sponsor admin | None | List its users on the pairs its sponsor is enabled and admitted on; delist on any pair; hand its lists to a new key |
-| Oracle reporter | Publish newer observations to `PushPriceOracle` | Same |
-| Taker | Swap while allowed | Swap for itself. On a `Listed` pair, `sponsorId` selects the list; on an `Open` pair it is not checked |
-| Recipient | Receive swap output, after TIP-1022 resolution, while allowed | None: a swap pays its caller |
+| Role | Authority |
+| --- | --- |
+| Owner | Fund and withdraw, select the Settler, manage pairs, oracles, hooks, risk settings, home lists, sponsors and denials, pause and unpause, transfer ownership |
+| Sponsor admin | List and delist takers on the sponsor's lists and hand administration to a new key |
+| Oracle reporter | Publish newer observations to `PushPriceOracle`, if used |
+| Taker | Swap for itself while eligible. The pool pays the taker; there is no recipient argument. |
 
-- Ownership transfers take two steps: `transferOwnership`, then `acceptOwnership` from the new owner. Keep owner and reporter on separate keys, and put the owner behind a multisig.
-  `DirectPropAMM` also has a separate guardian; managed pools do not.
-- On `DirectPropAMM`, every authorized `pause()` or `unpause()` emits `PausedStateChanged`, even when the state doesn't
-  change. `ManagedDirectPropAMM` emits it only when `paused` changes; no-op calls emit nothing. On
-  `DirectPropAMM`, a real paused-to-active transition reads the oracle and sets or checks both anchors, so it reverts on
-  a stale or deviated price. `ManagedDirectPropAMM`'s `unpause` checks no oracle.
-- `DirectPropAMM`'s taker and recipient permissions are independent sets: every allowed taker can pay every allowed
-  recipient. Recipient permission is stored for the resolved address. For tenant isolation, use separate pools.
+Ownership transfer takes two steps: `transferOwnership` and `acceptOwnership`. Keep owner and reporter keys
+separate. There is no guardian role. A no-op `pause` or `unpause` emits no event.
 
 ## ManagedDirectPropAMM
 
-`ManagedDirectPropAMM` serves several businesses, and several pairs, from one maker's inventory. Each pair
-prices like one `DirectPropAMM` at zero fees; nonzero fees reduce the input entering its oracle and credit math.
-Taker access follows v2's model ([v2 access](src/v2/README.md#access)): each business is a sponsor that lists
-its own customers, the maker keeps a home list per pair, and a pool-wide deny list overrides both. A taker swaps
-only for itself.
-
-| | `DirectPropAMM` | `ManagedDirectPropAMM` |
-| --- | --- | --- |
-| Constructor | Tokens, oracle, address registry, owner, guardian, limits | `(owner, factory)`; factory zero for standalone; starts paused, with no pairs |
-| Pairs | One, fixed at deployment | Any number, added and removed by the owner |
-| Swap output | An allowed recipient, resolved through TIP-1022 | The caller |
-| Withdrawals | Owner, while paused, pair tokens only | Owner, at any time, any token, never to a TIP-1022 virtual address |
-| Oracle and risk changes | While the pool is paused | While the pair is `Closed` |
-| Swap fees | None | Hook-quoted; owner selects the hook only while the pair is `Closed` |
-| `unpause` | Reads the oracle and checks anchors | Checks nothing |
+A pool starts paused with no pairs. `PoolFactory` creates immutable clones with a shared default Settler.
+A standalone pool uses `address(0)` as its factory. Both support direct swaps. Each pair can admit the owner's
+home list and lists managed by sponsors, as in [v2](src/v2/README.md#access).
 
 ### Pairs
 
 `addPair(base, quote, oracle, maxOracleAge, maxPriceDeviationBps)` (owner) returns the next `pairIndex`,
 counting from 0; an index is never reused. Each pair has its own oracle, decimals and price scale, freshness and
-deviation limits, directional anchors and rounding-credit routes, checked as `DirectPropAMM`'s constructor
-checks them. The same tokens may form several pairs, either way round. A new pair starts `Closed`, with zero
-anchors and no hook.
+deviation limits, directional anchors and rounding-credit routes. The same tokens may form several pairs,
+either way round. A new pair starts `Closed`, with zero anchors and no hook.
 
 `removePair(pairIndex)` (owner, any mode) clears a pair's configuration and anchors. Its lists, admissions and credits
 stay in storage, unreachable, and its tokens stay in inventory.
@@ -316,8 +273,7 @@ token, not a second output fee.
 
 Quotes use these same fee calculations. `amountIn`, approvals and `maxAmountIn` are gross, fee-inclusive
 amounts; `minAmountOut` bounds the output after the fee. Raw oracle-price binding and directional anchors are
-unchanged: the fee never adjusts the oracle observation. Zero fees retain `DirectPropAMM` pricing parity, and
-fees change no access rule.
+unchanged: the fee never adjusts the oracle observation or changes an access rule.
 
 ### Swaps and quotes
 
@@ -331,17 +287,15 @@ swapExactOutput(pairIndex, baseToQuote, amountOut, maxAmountIn, sponsorId, custo
 - Both pay `msg.sender`; there is no recipient.
 - `sponsorId` names the list the caller trades under: 0 for the pair's home list, or a sponsor's. It is checked on a
   `Listed` pair and is the caller's unchecked claim on an `Open` one.
-- Checks run in `DirectPropAMM`'s order: `Paused`, the deadline, access, `customerId`, the amount, the oracle,
-  the fee and credit math and the limit. At zero fees, pricing errors are `DirectPropAMM`'s, byte for byte; none
-  names the pair.
+- Direct swaps check the pause, deadline, access, `customerId`, amount, oracle, fee and credit math, then the
+  amount limit. The Settler also verifies prepayment before the pool fills the swap.
 - `TradeExecuted(pairIndex, taker, customerId, sponsorId, tradeId, tokenIn, tokenOut, amountIn, amountOut,
   oraclePrice, oracleUpdatedAt)` indexes the pair, the taker and the customer. Its `amountIn` is gross input. A
   nonzero fee also emits `HookFeeCharged(pairIndex, taker, token, amount)`; zero fees emit no fee event.
 - Stateless quotes explicitly name the taker whose fees to use:
   `quoteExactInput(uint16 pairIndex, address taker, bool baseToQuote, uint256 amountIn)` and
   `quoteExactOutput(uint16 pairIndex, address taker, bool baseToQuote, uint256 amountOut)`. They ignore route
-  credit, so they give conservative limits for that taker. These signatures replace the older managed-pool
-  quotes without a taker argument; `DirectPropAMM`'s quote signatures are unchanged.
+  credit, so they give conservative limits for that taker.
 - Route-aware quotes keep their signatures:
   `quoteExactInputFor(pairIndex, taker, customerId, baseToQuote, amountIn)` and
   `quoteExactOutputFor(pairIndex, taker, customerId, baseToQuote, amountOut)`. They use that taker's fees and
@@ -442,7 +396,7 @@ multiplier, is 19,207,511.
 
 | Swap | Exact input / exact output |
 | --- | --- |
-| `DirectPropAMM`, mapping allowlists, for comparison | 99,447 / 99,874 |
+| Deprecated v1 reference, for comparison only | 99,447 / 99,874 |
 | `Open` | 99,847 / 100,281 |
 | `Listed`, home list | 102,163 / 102,597 |
 | `Listed`, home list, test quote hook at 100 bps | 109,994 / 110,475 |
@@ -473,7 +427,7 @@ The test hook's own two-direction fee configuration costs 282,098 gas on first c
 
 ## DirectPropAMMRebalanceController
 
-`DirectPropAMMRebalanceController` is an optional owner for one `DirectPropAMM` or `ManagedDirectPropAMM`. It splits the
+`DirectPropAMMRebalanceController` is an optional owner for one managed pool. It splits the
 pool owner's authority between an offline owner key and a hot keeper key. The keeper can only send a token's inventory
 to that token's liquidation address, fixed at construction: typically a Bridge liquidation address that converts the
 token and pays another pool token back to the pool. A pool has one owner, so one controller serves every token it
@@ -488,12 +442,9 @@ rebalances. The controller takes ownership through the pool's two-step transfer,
 
 `rebalance(token, amount)` sends `amount` of `token` from the pool to `liquidationAddress(token)`. It pauses the pool,
 withdraws and unpauses in one transaction, and reverts `PoolPaused` if the pool is already paused, so it never undoes a
-pause by the pool's authorized pauser (the owner on managed pools; owner or guardian on `DirectPropAMM`). The keeper can't choose a recipient, unpause the pool separately, or make any other owner call.
-
-- **`DirectPropAMM`** withdraws only while paused, and its `unpause` re-checks the oracle and anchors, so a stale or
-  deviated price reverts the whole rebalance.
-- **`ManagedDirectPropAMM`** withdraws paused or not and its `unpause` checks no oracle, so the keeper rebalances even
-  while a pair's feed is stale.
+pause by the owner. The keeper cannot choose a recipient, unpause separately or make any other owner call.
+Managed withdrawals work paused or not and `unpause` checks no oracle, so a stale pair feed does not stop a
+rebalance.
 
 The pool stays active between transactions; the converted inventory is available only once the liquidation address
 pays it back. Each rebalance emits the pool's `PausedStateChanged(true)` and `PausedStateChanged(false)`: correlate them
@@ -503,12 +454,10 @@ stop.
 ### Liquidation addresses
 
 The constructor takes 1 to `MAX_TOKENS` (16) tokens, each once, with one liquidation address each: nonzero, and neither
-the pool nor the controller. `tokens()` lists them, and any other token reverts `UnsupportedToken`. On a
-`DirectPropAMM`, a liquidation address may be a TIP-1022 virtual address: the pool resolves it and requires the exact
-credit on its master. A `ManagedDirectPropAMM` pays no virtual address, so for one the constructor refuses it
-(`VirtualLiquidationAddress(token, liquidationAddress)`), registered or not; it tells the pool kinds apart by
-`pairCount()`, which only a managed pool answers. To pay a virtual address from a managed pool, withdraw to an account
-through `execute` and send it on.
+the pool nor the controller. `tokens()` lists them, and any other token reverts `UnsupportedToken`.
+A managed pool pays no TIP-1022 virtual address, so the controller constructor refuses one
+(`VirtualLiquidationAddress(token, liquidationAddress)`), registered or not. To pay a virtual address,
+withdraw to an account through `execute` and send it on.
 
 Liquidation addresses are fixed. To change one, deploy a new controller and move pool ownership to it: through the old
 controller, `execute` the pool's `transferOwnership(newController)`, then through the new one, `execute` the pool's
@@ -522,8 +471,7 @@ controller, `execute` the pool's `transferOwnership(newController)`, then throug
 - The liquidation address's provider controls its payout and refund destinations outside the contract. A wrong or
   compromised route loses whatever is sent to it, so keep credentials that can change those destinations off the
   keeper machine.
-- The managed pool owner (or `DirectPropAMM` owner/guardian) stops further rebalancing with `pause()`. On `ManagedDirectPropAMM`, `closePair` stops a
-  pair's swaps but not rebalancing.
+- The owner stops further rebalancing with `pause()`. A pair's `closePair` stops its swaps but not rebalancing.
 - The owner disables the keeper with `setKeeper(address(0))` or replaces it.
 - Fund the pool with direct token transfers: `fund` would need the controller to hold and approve tokens. Tokens sent to
   the controller by mistake can't be recovered.
@@ -532,12 +480,10 @@ controller, `execute` the pool's `transferOwnership(newController)`, then throug
 
 `DirectPropAMMBufferHelper` is a stateless, optional adapter that builds Veda BoringVault management calls for a
 quote-token vault that holds the pool's base token as a buffer. It holds no funds and has no pool or vault authority;
-the vault's Teller executes its calls from the BoringVault, which is the pool's allowed taker and recipient. On a
-`ManagedDirectPropAMM`, which the helper detects at construction (`managed()`), it serves one pair and one list
-(`pairIndex`, and `sponsorId`: 0 for the home list, or a sponsor that lists the vault). On a pool a `PoolFactory`
-created, the vault approves and swaps through the factory's default Settler (`settler()`) and remains the taker; once
-the pool's owner selects another settler with `setSettler`, that swap reverts with the pool's `NotSettler` and nothing
-moves. A standalone managed pool keeps direct swaps on the pool. Generated calls bind to the current timestamp with
+the Teller executes the calls from the BoringVault. The vault is the taker. Each helper targets one pair
+and one list (`pairIndex` and `sponsorId`). On a factory pool, the vault approves and swaps through the
+factory's default Settler. If the owner selects another settler, the swap reverts with `NotSettler` and nothing
+moves. On a standalone pool the vault swaps directly. Generated calls bind to the current timestamp with
 zero oracle-price tolerance. The pools don't depend on Veda. See [Veda integration](../docs/veda-integration.md) for
 the permission and NAV model.
 
@@ -545,11 +491,9 @@ the permission and NAV model.
 
 Implemented controls:
 
-- default-deny access: `DirectPropAMM`'s taker and resolved-recipient allowlists, and `ManagedDirectPropAMM`'s per-pair
-  modes (new pairs start `Closed`), lists and deny list;
-- owner-only managed pause, unpause and per-pair `closePair`; `DirectPropAMM` also permits guardian pause;
-- owner-only withdrawal: on `DirectPropAMM` only while paused, on `ManagedDirectPropAMM` at any time, never to a
-  TIP-1022 virtual address;
+- default-deny access: new pairs start `Closed`, with per-pair lists and a pool-wide deny list;
+- owner-only pause, unpause and per-pair `closePair`;
+- owner-only withdrawal at any time, never to a TIP-1022 virtual address;
 - stale, future, zero-price and directional-deviation rejection;
 - quote deadlines, caller-selected oracle-price tolerance and minimum effective-timestamp binding;
 - caller min/max execution bounds;
@@ -560,17 +504,15 @@ Implemented controls:
 
 Production blockers and design limits:
 
-- no protection from oracle-latency adverse selection; `DirectPropAMM` has no spread or fee, and managed-pool
-  fees do not guarantee protection;
+- no guaranteed protection from oracle-latency adverse selection, even with hook fees;
 - no per-fill, rolling-volume, inventory-exposure or customer notional caps;
 - no independent reference oracle, confidence-band check or automatic source/push divergence check;
-- no protocol default for freshness: `DeployUsdyPool` defaults `maxOracleAge` to 90,000 seconds,
-  `DeployParPool` to 30 days, and `DeployUsdcePools` and `DeployManagedPool` require a value. Observation feeds should use a shorter source-appropriate limit, the USDY adapter always reports the current time, and the chosen policy should be documented before meaningful inventory is added;
+- no protocol default for freshness: `DeployManagedPool` requires `maxOracleAge` per pair. Choose a limit
+  suited to the source and remember that the USDY adapter always reports the current time;
 - a rolling anchor that repeated in-band trades can ratchet;
 - zero price tolerance forces a fresh quote after any oracle repricing, including USDY's per-second accrual, but price
   binding doesn't prove that the oracle source itself is correct;
-- single-key owner and reporter roles (plus guardian on `DirectPropAMM`) unless operations put them behind stronger controls;
-- `DirectPropAMM`'s independent taker and recipient allowlists rather than pairwise authorization;
+- single-key owner and reporter roles unless operations put them behind stronger controls;
 - `ManagedDirectPropAMM`'s shared inventory: one pair's flow or oracle can use up a token another pair needs
   ([Shared inventory](#shared-inventory)); and
 - Tempo access-key spending limits don't bound a pull from a standing allowance: takers approve each swap exactly, in
@@ -583,7 +525,6 @@ Report vulnerabilities to [security@tempo.xyz](mailto:security@tempo.xyz). See t
 
 | Contract | Purpose |
 | --- | --- |
-| [`DirectPropAMM`](src/DirectPropAMM.sol) | One pair's inventory, quoting, permissions, settlement, pause and price guard |
 | [`ManagedDirectPropAMM`](src/managed/ManagedDirectPropAMM.sol) | Many oracle-priced pairs with optional hook-quoted input fees over one shared inventory, with per-pair modes and home lists, sponsor lists and a deny list; swaps pay the caller, and the owner withdraws without pausing |
 | [`PoolFactory`](src/managed/PoolFactory.sol) | Creates managed pools and verifies their origin with `isPool` |
 | [`Settler`](src/managed/Settler.sol) | Transfers the caller's input to a factory pool and requests a fill for that caller |
@@ -592,7 +533,7 @@ Report vulnerabilities to [security@tempo.xyz](mailto:security@tempo.xyz). See t
 | [`Chainlink18To8PriceOracleAdapter`](src/Chainlink18To8PriceOracleAdapter.sol) | Scales an 18-decimal AggregatorV3 price down to 8 decimals without changing its denomination |
 | [`OndoUSDYPriceOracleAdapter`](src/OndoUSDYPriceOracleAdapter.sol) | Read-only Ondo USDY wrapper-price adapter |
 | [`DirectPropAMMBufferHelper`](src/DirectPropAMMBufferHelper.sol) | Optional Veda BoringVault management-call builder |
-| [`DirectPropAMMRebalanceController`](src/DirectPropAMMRebalanceController.sol) | Optional owner of either pool kind, with an offline owner key and a hot keeper that sends each token's inventory only to its fixed liquidation address |
+| [`DirectPropAMMRebalanceController`](src/DirectPropAMMRebalanceController.sol) | Optional owner of a managed pool, with an offline owner key and a hot keeper that sends each token's inventory only to its fixed liquidation address |
 | [`TempoMainnet`](src/TempoMainnet.sol) | Library of the Tempo mainnet addresses the deploy scripts pin |
 
 See the [shared interfaces](src/interfaces/) and [managed interfaces](src/managed/interfaces/).

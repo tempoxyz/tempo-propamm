@@ -24,3 +24,6 @@ deployments/*/propamm-v2.dry-run.json
 
 # Source-pinned local Solar compiler installs.
 .solar/
+
+# Historical test dependency prepared by bin/install-test-deps.
+/lib/propamm-v1-test/

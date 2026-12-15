@@ -3,7 +3,7 @@ pragma solidity 0.8.30;
 
 import { Test } from "forge-std/Test.sol";
 
-import { DirectPropAMM } from "../src/DirectPropAMM.sol";
+import { DirectPropAMM } from "../../lib/propamm-v1-test/DirectPropAMM.sol";
 import { DirectPropAMMBufferHelper } from "../src/DirectPropAMMBufferHelper.sol";
 import { OndoUSDYPriceOracleAdapter } from "../src/OndoUSDYPriceOracleAdapter.sol";
 import { IDirectPropAMM } from "../src/interfaces/IDirectPropAMM.sol";

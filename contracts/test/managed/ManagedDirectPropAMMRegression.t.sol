@@ -3,7 +3,7 @@ pragma solidity 0.8.30;
 
 import { Test } from "forge-std/Test.sol";
 
-import { DirectPropAMM } from "../../src/DirectPropAMM.sol";
+import { DirectPropAMM } from "../../../lib/propamm-v1-test/DirectPropAMM.sol";
 import { DirectPropAMMRebalanceController } from "../../src/DirectPropAMMRebalanceController.sol";
 import { ManagedDirectPropAMM } from "../../src/managed/ManagedDirectPropAMM.sol";
 import { IAddressRegistry } from "../../src/interfaces/IAddressRegistry.sol";
