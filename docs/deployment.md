@@ -130,9 +130,9 @@ addresses above; the implementation and the Settler name the factory; the implem
 cannot be initialized; and the factory reports neither as a pool.
 
 Tempo's source verifier returned `exact_match` for all three contracts:
-[PoolFactory](https://contracts.tempo.xyz/verify-ui/jobs/9812fdd5-9c45-4121-83b0-203635006d34),
-[ManagedDirectPropAMM](https://contracts.tempo.xyz/verify-ui/jobs/f2488fde-e540-40cc-8232-b7fd18cc791e), and
-[Settler](https://contracts.tempo.xyz/verify-ui/jobs/7aa8e66b-d7c4-4afa-91c8-d2bf1e8cb117).
+[PoolFactory](https://contracts.tempo.xyz/v2/verify/9812fdd5-9c45-4121-83b0-203635006d34),
+[ManagedDirectPropAMM](https://contracts.tempo.xyz/v2/verify/f2488fde-e540-40cc-8232-b7fd18cc791e), and
+[Settler](https://contracts.tempo.xyz/v2/verify/7aa8e66b-d7c4-4afa-91c8-d2bf1e8cb117).
 
 A maker's pool is a clone: `PoolFactory.createPool(owner, salt)` creates it paused, with no pairs, at the address
 `predictPool(creator, owner, salt)` returns. `DeployManagedPool.s.sol` below instead deploys a standalone pool
@@ -165,9 +165,9 @@ and the mainnet contracts' code, with only the immutables differing; `factory.im
 implementation has a zero owner and cannot be initialized; and the factory reports neither as a pool.
 
 Tempo's source verifier returned `exact_match` for all three contracts:
-[PoolFactory](https://contracts.tempo.xyz/verify-ui/jobs/9436a720-4fa9-47b1-b6de-4cd4e2148c05),
-[ManagedDirectPropAMM](https://contracts.tempo.xyz/verify-ui/jobs/b7ad577d-5f6e-4ca8-b438-a494f45bb988), and
-[Settler](https://contracts.tempo.xyz/verify-ui/jobs/265c2ed1-8e4e-4ac6-b3c8-6aa221eeadb1).
+[PoolFactory](https://contracts.tempo.xyz/v2/verify/9436a720-4fa9-47b1-b6de-4cd4e2148c05),
+[ManagedDirectPropAMM](https://contracts.tempo.xyz/v2/verify/b7ad577d-5f6e-4ca8-b438-a494f45bb988), and
+[Settler](https://contracts.tempo.xyz/v2/verify/265c2ed1-8e4e-4ac6-b3c8-6aa221eeadb1).
 
 The factory in [`managed-smoke-2026-11-03.json`](../deployments/tempo-moderato/managed-smoke-2026-11-03.json) is an
 earlier smoke test of the contracts as they were before the hook-based rework, with unverified source. It is not
@@ -192,7 +192,7 @@ continuously accruing oracle and any later source Ondo puts behind the wrapper. 
 Solar compiler (`0.8.30+commit.d83529b.solar.0.2.0`). The deployed runtime code equals the code that commit's creation
 code returned in a simulation, `wrapper()` returns the address above, and `latestPrice()` returned the wrapper's price
 in a block after deployment. Tempo's source verifier returned
-[`exact_match`](https://contracts.tempo.xyz/verify-ui/jobs/21145c54-b0aa-4d14-a846-ea8293f4a9cd).
+[`exact_match`](https://contracts.tempo.xyz/v2/verify/21145c54-b0aa-4d14-a846-ea8293f4a9cd).
 
 The PRIME adapter reads an 18-decimal feed at 8 decimals, rounded down. The feed describes itself as
 `HASTRAPRIME / WYLDS Exchange Rate`: the adapter normalizes precision only, so read
@@ -200,7 +200,8 @@ The PRIME adapter reads an 18-decimal feed at 8 decimals, rounded down. The feed
 Deployment transaction:
 [47074189](https://explore.tempo.xyz/tx/0x9fe5a0c3a371ca915925230863c1e4a2e9877eab93034cf7d28b40d36fd6e3b0), on
 2026-11-02, from the same deployer at protocol nonce 238. It was built with solc `0.8.30+commit.73712a01`, before this
-repository moved to Solar, and Tempo's source verifier holds its source as an `exact_match`.
+repository moved to Solar. Tempo's source verifier reports an
+[`exact_match`](https://contracts.tempo.xyz/v2/contract/4217/0x64672f045089AdDC26b2FE6e3E1D2AD4DAc91A61).
 
 Before naming one in `addPair`, compare its `latestPrice()` with the source it reads.
 
